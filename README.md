@@ -20,7 +20,8 @@ bash scripts/verify_readiness.sh
 bash scripts/cpu_smoke_test.sh --config configs/full_body_vr/smoke.yaml
 ```
 
-See [architecture](docs/ARCHITECTURE.md), [data contract](docs/DATA_PIPELINE.md),
+Start with [project context](docs/PROJECT_CONTEXT.md). See
+[architecture](docs/ARCHITECTURE.md), [data contract](docs/DATA_PIPELINE.md),
 [training](docs/TRAINING.md), [validation status](docs/VALIDATION.md), and the
 [GPU runbook](docs/GPU_RUNBOOK.md). The integrated CPU training path is tested on
 synthetic fixtures. Authorized BONES access, GPU validation, full PICO integration

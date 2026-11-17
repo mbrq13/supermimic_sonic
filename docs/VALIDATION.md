@@ -6,8 +6,11 @@ to tests/, not downloaded reference repositories. The wrapper isolates PYTHONPAT
 and disables unrelated globally installed pytest plugins (ROS plugins otherwise
 break collection in this machine).
 
-Initial integrated suite: 230 passed (217 upstream + 13 extension tests), with four
-deprecation/driver warnings; lint and formatting passed. Extension tests cover BVH channel FK, paired
+Final local readiness run: 239 passed (217 upstream + 22 extension tests) in
+41.85 seconds, with four deprecation/driver warnings. Ruff lint and formatting
+passed for all 84 Python files. `uv lock --check` also passed.
+LOCAL_CODE_READY and GPU_SMOKE_READY pass; DATA_READY, GPU_SMOKE_PASSED and
+FULL_TRAINING_READY remain not established. Extension tests cover BVH channel FK, paired
 CSV conversion with explicit names, G1 limits, group isolation/checksums, causal
 history and clip boundaries, quaternion/heading/lateral conventions, stale and
 missing trackers, root-local requirements, frozen decoder/teacher schedules,
@@ -71,7 +74,6 @@ FULL_TRAINING_READY remains false until real data and GPU commands are verified.
 
 The recorded-VR JSONL fixture also completed 20 real closed-loop CPU steps with
 zero stale frames and zero physical terminations. No real VR recording was supplied.
-
 
 ## Continued implementation evidence
 

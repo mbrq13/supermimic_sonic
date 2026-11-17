@@ -92,7 +92,6 @@ A stale buffer returns `(zero_features, False)`; simulation callers must stop or
 reset, never interpret zeros as a valid command. Repeated frame IDs cannot keep
 an old pose alive. Sender time must be mapped into receiver time before ingestion.
 
-
 Large libraries train in clip-complete reference shards (default 250,000 frames).
 Only one shard's robot/human arrays is resident. The shard schedule is deterministic
 and preserves manifest split membership. A clip larger than the bound is rejected

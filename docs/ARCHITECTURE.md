@@ -48,8 +48,8 @@ Upstream uses Python 3.13, Torch, TensorDict, rsl-rl model utilities, mjlab,
 MuJoCo/Warp and W&B. Default upstream enables compilation, CUDA graphs and Muon;
 the VR correctness profile must explicitly disable these before benchmarking.
 
-Extension implementation status and entrypoints will be recorded here as they
-are implemented; this document is not evidence of successful GPU training.
+The implemented extension entrypoints are recorded below; this document is not
+evidence of successful GPU training.
 
 ## Implemented extension ownership
 

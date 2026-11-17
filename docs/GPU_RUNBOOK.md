@@ -158,7 +158,6 @@ For the sensor and physical robustness stage, first evaluate a selected human ru
 with their original config, output directory and `--resume`; data is recovered
 from launch.json.
 
-
 ## Live POSE simulation (no motor interface)
 
 ```bash

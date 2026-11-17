@@ -54,3 +54,41 @@ license must accompany any authorized raw/derived dataset distribution.
     requires an explicit supported size. Protocol tests and localhost simulation
     passed, but no headset was connected. The measured root-position extension
     remains necessary; wrist fields are diagnostic only.
+
+## Research priorities after cross-project review (2026-11-17)
+
+The comparison target at `leoperezz/supermimic-teleop` commit `6d20b03` is a fork
+of official SuperMimic. Its baseline-first and causal-human ideas overlap with our
+independent extension and with official SuperMimic/SONIC interfaces. A local
+added-line comparison found no meaningful copied code block; shared long blocks
+are inherited upstream code. This is a source audit, not proof of idea priority.
+
+Prioritize evidence over combining architectures:
+
+1. **Data contract first.** BONES-SEED is publicly discoverable but gated; no
+   authorized motion files exist locally. Verify exact SOMA/G1 pairing, axes,
+   scale and timestamps on a small accepted subset before changing the model.
+2. **Make live commands actually compatible.** SONIC's root-local pose can omit
+   translation; our position-based actor requires it. Evaluate an explicit
+   position-free/velocity-command variant against a measured-root variant using
+   the same real tracker recordings. Neither is established as better yet.
+3. **Keep direct physical optimization primary.** Compare direct, decaying and
+   fixed latent guidance at identical budgets/seeds after the baseline gate.
+   Add action imitation only if the controlled experiment shows a benefit; a
+   future-aware teacher can otherwise introduce unavailable targets.
+4. **Train robustness from real failures.** Measure stop/turn, arm and squat
+   transitions, packet loss, actuator lag, falls and contact quality before
+   increasing perturbation ranges. The current synthetic feature corruption and
+   fixed delay are software tests, not verified headset/actuator statistics.
+5. **Optimize after correctness.** XMimic/BlinkMimic primarily report faster
+   training through different implementation choices. Benchmark our official
+   PyTorch DWM on the intended GPU and real data before porting it or mixing
+   multiple optimizer/capture/precision changes. MorphMimic's multi-robot
+   sharing is outside the single-G1 target unless morphology transfer becomes
+   an explicit measured goal.
+
+Primary references: https://github.com/HybridRobotics/supermimic,
+https://github.com/NVlabs/GR00T-WholeBodyControl,
+https://github.com/nico-bohlinger/xmimic,
+https://github.com/lzyang2000/morphmimic,
+https://github.com/leoperezz/supermimic-teleop.

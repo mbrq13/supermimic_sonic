@@ -17,15 +17,27 @@ from supermimic.tasks.human import freeze_decoder, teacher_weight
 def motion_files(root, split="train", allow_fixture=False):
   root = Path(root)
   manifest = json.loads((root / "manifest.json").read_text())
+  from supermimic.teleop.canonical import VERSION
+
+  if manifest.get("version") != VERSION:
+    raise ValueError("incompatible canonical dataset version")
+  if manifest["source"] == "bones-studio/seed" and not (root / "LICENSE.md").is_file():
+    raise FileNotFoundError("processed BONES data must retain LICENSE.md")
   if manifest["source"] != "bones-studio/seed" and not allow_fixture:
     raise ValueError("training accepts only authorized original BONES-derived data")
   groups = {}
+  families = {}
   files = []
   for clip in manifest["clips"]:
     group = clip["group"]
     if group in groups and groups[group] != clip["split"]:
       raise ValueError("group leakage between splits")
     groups[group] = clip["split"]
+    family = clip.get("pose_family")
+    if family:
+      if family in families and families[family] != clip["split"]:
+        raise ValueError("pose-family leakage between splits")
+      families[family] = clip["split"]
     if clip["split"] == split:
       p = root / clip["path"]
       if not p.resolve().is_relative_to(root.resolve()) or digest(p) != clip["sha256"]:
@@ -45,6 +57,12 @@ class FullBodyVRRunner(SuperMimicRunner):
     self.motion.human_frames = torch.empty(
       (self.motion.time_step_total, FRAME_DIM), device=self.device
     )
+    from supermimic.tasks.human import HumanTaskCfg
+    from supermimic.teleop.disturbances import corrupt_clip
+
+    human_cfg = HumanTaskCfg(**self.cfg.tasks.human)
+    if human_cfg.disturbed:
+      self.motion.human_disturbed_frames = torch.empty_like(self.motion.human_frames)
     offset = 0
     for path in sorted(files):
       with np.load(path, allow_pickle=False) as f:
@@ -58,11 +76,96 @@ class FullBodyVRRunner(SuperMimicRunner):
       self.motion.human_frames[offset : offset + len(frames)].copy_(
         torch.from_numpy(frames)
       )
+      if human_cfg.disturbed:
+        import hashlib
+
+        seed = int(
+          hashlib.sha256(Path(path).name.encode()).hexdigest()[:8], 16
+        ) ^ self.experiment.get("sensor_seed", 42)
+        disturbed, _ = corrupt_clip(frames, human_cfg, seed)
+        self.motion.human_disturbed_frames[offset : offset + len(frames)].copy_(
+          torch.from_numpy(disturbed)
+        )
       offset += len(frames)
     if offset != self.motion.time_step_total:
       raise ValueError("human/G1 frame-count mismatch")
-    self.policy_learner.actor.action_limit = experiment.get("action_limit", 1.0)
+    action_limit = experiment.get("action_limit", 1.0)
+    if not 0 < action_limit <= 1.0:
+      raise ValueError("VR action_limit must be in (0, 1]")
+    if (
+      self.cfg.policy.cuda_graphs
+      and human_cfg.enabled
+      and (
+        experiment.get("strategy") == "decay" or experiment.get("freeze_steps", 0) > 0
+      )
+    ):
+      raise ValueError(
+        "CUDA graph capture is incompatible with Python teacher-weight/unfreezing schedules; keep it disabled"
+      )
+    self.policy_learner.actor.action_limit = action_limit
     self.iteration = 0
+    self._sim_action_queue = None
+
+  def _buffer_schema(self):
+    from supermimic.replay_buffer import FieldSpec
+
+    schema = super()._buffer_schema()
+    if self.cfg.action_delay_steps:
+      schema["action_queue"] = FieldSpec(
+        self.cfg.action_delay_steps * self._num_actions
+      )
+    return schema
+
+  def preview_applied_action(self, issued):
+    if (
+      not torch.isfinite(issued).all()
+      or (issued.abs() > self.policy_learner.actor.action_limit + 1e-6).any()
+    ):
+      raise FloatingPointError("invalid or unbounded action rejected before simulation")
+    if not self.cfg.action_delay_steps:
+      return issued
+    if self._sim_action_queue is None:
+      self._sim_action_queue = torch.zeros(
+        self.env.num_envs,
+        self.cfg.action_delay_steps,
+        self._num_actions,
+        device=self.device,
+      )
+    return self._sim_action_queue[:, 0].clone()
+
+  def _shift_action_queue(self, issued):
+    if self.cfg.action_delay_steps:
+      from supermimic.envs.delayed_world_model_env import advance_fifo
+
+      _, self._sim_action_queue = advance_fifo(self._sim_action_queue, issued)
+
+  def _clear_done_queues(self, dones):
+    if self.cfg.action_delay_steps:
+      self._sim_action_queue = torch.where(
+        dones.bool()[:, None, None], 0.0, self._sim_action_queue
+      )
+
+  def _step_and_store(self, actions, curr_states, actor_td=None, extra_fields=None):
+    applied = self.preview_applied_action(actions)
+    if self.cfg.action_delay_steps:
+      extra_fields = dict(extra_fields or {})
+      extra_fields["action_queue"] = self._sim_action_queue.flatten(1).clone()
+    self._shift_action_queue(actions)
+    result = super()._step_and_store(applied, curr_states, actor_td, extra_fields)
+    self._clear_done_queues(result[2])
+    return result
+
+  def step_inference(self, actions):
+    """Apply the identical command FIFO without collecting replay or updating models."""
+    applied = self.preview_applied_action(actions)
+    self._shift_action_queue(actions)
+    result = self.env.step(applied)
+    self._clear_done_queues(result[2])
+    return result
+
+  def reset_inference(self):
+    self._sim_action_queue = None
+    return self.env.reset()
 
   def save(self):
     learner = self.policy_learner
@@ -101,7 +204,21 @@ class FullBodyVRRunner(SuperMimicRunner):
       result.unexpected_keys or any("human" not in k for k in result.missing_keys)
     ):
       raise ValueError(f"incompatible shared decoder checkpoint: {result}")
-    self.policy_learner.critic.load_state_dict(bundle["critic"])
+    critic_state = bundle["critic"]
+    old_delay = bundle["config"].get("action_delay_steps", 0)
+    if adaptation and old_delay != self.cfg.action_delay_steps:
+      expected = self.policy_learner.critic.state_dict()["0.weight"]
+      previous = critic_state["0.weight"]
+      if (
+        old_delay != 0
+        or expected.shape[1]
+        != previous.shape[1] + self.cfg.action_delay_steps * self._num_actions
+      ):
+        raise ValueError("unsupported critic delay contract change")
+      padded = torch.zeros_like(expected)
+      padded[:, : previous.shape[1]] = previous
+      critic_state = dict(critic_state, **{"0.weight": padded})
+    self.policy_learner.critic.load_state_dict(critic_state)
     if not adaptation:
       for key, opts in (
         ("actor_optimizers", self.policy_learner.actor_optimizers),
@@ -118,12 +235,12 @@ class FullBodyVRRunner(SuperMimicRunner):
         torch.cuda.set_rng_state_all(bundle["cuda_rng"])
     return bundle
 
-  def run(self):
+  def run(self, stop_iteration=None):
     self.output.mkdir(parents=True, exist_ok=True)
     (self.output / "config.json").write_text(
       json.dumps(dict(runner=asdict(self.cfg), experiment=self.experiment), indent=2)
     )
-    self.env.reset()
+    self.reset_inference()
     self._seed_sim_history()
     actor = self.policy_learner.actor
     start = time.monotonic()
@@ -131,7 +248,8 @@ class FullBodyVRRunner(SuperMimicRunner):
     for _ in range(max(self.cfg.wm.horizon + 2, self.cfg.history_length + 2)):
       self.step()
     with open(self.output / "metrics.jsonl", "a") as log:
-      while self.iteration < self.cfg.max_iterations:
+      limit = self.cfg.max_iterations if stop_iteration is None else stop_iteration
+      while self.iteration < limit:
         for _ in range(self.experiment.get("collect_steps", 1)):
           self.step()
         if "human" in actor.encoders:

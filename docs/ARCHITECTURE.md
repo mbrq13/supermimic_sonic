@@ -60,7 +60,7 @@ are implemented; this document is not evidence of successful GPU training.
   coordinates (51), validity (17), calibrated root velocity (3), absolute pelvis
   height (1), calibrated heading cos/sin (2). Frame width 74; five frames = 370.
 - `teleop/pico.py:PicoAdapter`: strict decoded measurements, recenter, causal
-  buffering, timeout signal. No device network transport or motor interface.
+  buffering and timeout signal. No motor interface.
 - `data/vr.py:packets`: evaluation-only streaming Parquet/JSONL reader.
 - `tasks/human.py:make_human_task`: real and imagined causal goal extraction,
   clip-boundary padding, sensor perturbations; `teacher_weight` and
@@ -80,6 +80,27 @@ The critic retains GenCoord + WM goals + context. Human gradients flow through
 shared decoder -> Dynamics -> tracking reward/critic. The frozen motion encoder
 supplies latent auxiliary targets only when enabled.
 
-The existing MotionLoader places selected robot references on the target device.
-Human frame tables currently do likewise. Corpus conversion is streamed, but
-full-corpus device residency remains a scaling limitation, not a solved feature.
+The existing MotionLoader places only the current deterministic shard on the
+simulation device. `data/shards.py:reference_shards` bounds each shard by frames;
+`scripts/full_body_vr.py:run_sharded` checkpoints and rebuilds the runner between
+shards, retaining networks, optimizers and RNG while recollecting replay. Evaluation
+uses the same bounded loader and aggregates per-shard metrics. No whole-corpus GPU
+allocation or dependency patch is needed; GPU throughput is still unmeasured.
+
+`envs/delayed_world_model_env.py:advance_fifo` is shared with real collection.
+The plant model consumes applied actions; replay additionally stores the pending
+command FIFO. The imagined environment advances the same differentiable FIFO and
+appends it to the critic, without adding privileged actor inputs. With D delay
+steps the critic width grows by 29D (base width 771). Baseline critic initialization
+pads new delay input weights with zeros.
+
+`teleop/disturbances.py:corrupt_clip` creates persistent causal arrival histories,
+including packet drops, outages and timeout masks. `data/audit.py` checks root-speed
+lag and mirror-invariant quantized pose families. `data/selection.py` uses a temporary
+SQLite index for category/split-stratified development ordering.
+
+`teleop/sonic_protocol.py` parses public v3 POSE binary messages and owns a latest-only
+ZMQ subscriber. `scripts/live_pico_sim.py` connects it to simulation at a target
+50 Hz, with deadline reporting, clock-offset configuration and stale-input fallback.
+Live/recorded simulation initializes from a synthetic standing posture; its actor
+needs neither a motion library nor future operator poses.

@@ -55,6 +55,7 @@ class BaseRunnerCfg:
   actor_obs: str = "rep_state"  # "rep_state" or "proprio"
   log_interval: int = 10
   save_interval: int = 1000
+  action_delay_steps: int = 0
   history_length: int = 1
   termination_softness: float = 0.05
   dynamics_hidden_dims: tuple[int, ...] = (2048, 2048, 2048)
@@ -326,6 +327,7 @@ class BaseRunner[CfgT: BaseRunnerCfg]:
       self._representation.rep_state_dim
       + self._num_goals
       + self._sim_context.output_dim
+      + self.cfg.action_delay_steps * self._num_actions
     )
     return actor_dim, critic_dim
 
@@ -525,12 +527,25 @@ class SuperMimicRunner(BaseRunner[SuperMimicRunnerCfg]):
 
     policy_cfg = self.cfg.policy
 
-    self.wm_env = MultiTaskWorldModelEnv(
+    from supermimic.envs.delayed_world_model_env import DelayedWorldModelEnv
+
+    delayed = self.cfg.action_delay_steps > 0
+    if (
+      self.cfg.action_delay_steps < 0
+      or policy_cfg.horizon <= self.cfg.action_delay_steps
+    ):
+      raise ValueError("policy horizon must exceed nonnegative action delay")
+    wm_env_type = DelayedWorldModelEnv if delayed else MultiTaskWorldModelEnv
+    delay_kwargs = (
+      {"action_delay_steps": self.cfg.action_delay_steps} if delayed else {}
+    )
+    self.wm_env = wm_env_type(
       dynamics=self._dynamics,
       representation=self._representation,
       env=self.env,
       batch_size=policy_cfg.batch_size,
       replay_buffer=self.replay_buffer,
+      **delay_kwargs,
       task_specs=self._active_task_specs,
       history_length=self.cfg.history_length,
       termination_softness=self.cfg.termination_softness,

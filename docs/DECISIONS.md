@@ -32,3 +32,25 @@ Licenses: original SuperMimic and mjlab Apache-2.0 notices remain intact. NVIDIA
 reference repository remains separate under output/references with its own license;
 no trainer, pretrained weights or policy code is imported. BONES Studio source
 license must accompany any authorized raw/derived dataset distribution.
+
+
+9. Bound references with deterministic clip-complete shards, rather than changing
+   the pinned simulation dependency. This keeps its MotionLoader/FK intact and
+   limits device residency independently of library size. Tradeoff: rebuilding
+   simulation/recollecting replay at shard switches adds overhead and resets the
+   failure sampler. CPU shard-switch/resume tests passed; GPU throughput is pending.
+10. Model command transport delay as a known FIFO around the learned plant.
+    Rejected simply enabling hidden actuator lag while training a memoryless plant
+    on issued actions: that would mislabel transitions. Applied actions train DWM;
+    queue state warms imagined rollouts and augments the critic. Fixed delay is
+    tested; variable physical delay still requires calibration and experiments.
+11. Build canonical sensor perturbations as persistent per-clip arrival histories.
+    Independent fresh noise on old history frames was replaced because it did not
+    resemble a causal packet stream. Delivery is monotonic, timeout invalidates
+    stale measurements, and seeds are reproducible. The feature-level model still
+    needs headset-noise calibration.
+12. Implement a small standalone v3 reader and latest-only subscriber. Public
+    sender code uses a 1280-byte header despite older prose saying 1024; the reader
+    requires an explicit supported size. Protocol tests and localhost simulation
+    passed, but no headset was connected. The measured root-position extension
+    remains necessary; wrist fields are diagnostic only.

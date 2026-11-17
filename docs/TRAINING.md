@@ -29,12 +29,23 @@ frozen motion encoder. Decay: the same weight decreases linearly to zero over
 can use future references, but the student's physical action never reads them.
 No strategy is declared superior.
 
-Stage 3 (`human_robust.yaml`) currently adds joint-position noise (0.01 m),
-independent validity drops (5%), and causal random delay up to five frames.
-This is partial sensor robustness, not a complete disturbance curriculum.
-Actuator-delay modeling, correlated outages, command stop/turn curricula and
-physical push training remain unvalidated/unimplemented. Run controlled tests
-before making robustness claims.
+Stage 3 (`human_robust.yaml`) adds 0.01 m position noise, 5% joint-validity
+drops, 5% packet drops, delivery delay up to five frames, and 25-frame outages
+starting with probability .002/frame. After ten frames without a fresh measurement,
+features expire to zero validity. A fixed per-clip/seed arrival table preserves
+past measurements across calls and rejects regressive arrivals. These feature-level
+perturbations require calibration against real sensor noise.
+
+It also enables a two-policy-step actuator-command FIFO (40 ms) and periodic
+horizontal velocity pushes up to 0.3 m/s at 1–3 second intervals. The actual applied
+action trains the plant model; pending commands seed the identical differentiable
+imagined FIFO and enter the privileged critic. The actor remains sensor-only.
+The robustness config increases solver line-search iterations to 50 after a limit
+warning in an aggressive CPU stress fixture. Pushes are exogenous disturbances,
+so prediction uncertainty around the impulse still needs separate evaluation.
+Clean validation disables sensor perturbations and pushes while retaining the
+checkpoint's actuator-delay contract. Variable physical delay and deliberate
+operator stop/turn transition curricula remain research work, not verified skill.
 
 Physical reward per 0.02-second step is the upstream Gaussian tracking sum:
 root position (weight .5/std .3 m), root orientation (.5/.4 rad), body position
@@ -65,5 +76,8 @@ collection group (four real steps); upstream `replay_ratio` is not used by this
 local loop. The config field is retained for upstream serialization compatibility.
 Logs include per-group WM losses, policy/critic losses, gradient norm, runtime,
 and CUDA peak allocated memory. Held-out evaluation scores one-step WM prediction
-on real validation transitions excluding resets. Full-library GPU memory residency
-is still inherited from MotionLoader; do not assume out-of-core GPU training.
+on real validation transitions excluding resets. Only one clip-complete shard is loaded by MotionLoader. `max_reference_frames`
+defaults to 250,000; `shard_updates` defaults to 1,000. The runner cycles shuffled
+shards deterministically, preserving optimizer/RNG checkpoints and recollecting
+replay after each switch. Evaluation also uses shards. This bounds reference
+residency but adds rebuild/warmup overhead; GPU throughput remains unmeasured.

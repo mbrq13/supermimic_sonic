@@ -88,6 +88,9 @@ def convert_pair(bvh_path, csv_path, schema):
   p = resample(ht, pos, target)
   hq = Slerp(ht, root_rot)(target).as_quat()[:, [3, 0, 1, 2]]
   rp = resample(rt, rp, target)
+  from supermimic.data.audit import alignment_audit
+
+  alignment_audit(p[:, 0], rp)
   rr = Slerp(rt, Rotation.from_quat(rq[:, [1, 2, 3, 0]]))(target)
   rq = rr.as_quat()[:, [3, 0, 1, 2]]
   joints = resample(rt, joints, target)
@@ -143,7 +146,7 @@ def prepare(source, output, subset):
     )
   schema = json.loads(schema_path.read_text())
   rotation_matrix(schema["bvh_basis"])
-  import pyarrow.parquet as pq
+  from supermimic.data.selection import metadata_rows
 
   files = sorted((source / "metadata").glob("seed_metadata_*.parquet"))
   if not files:
@@ -158,57 +161,64 @@ def prepare(source, output, subset):
 
   shutil.copy2(license_path, output / "LICENSE.md")
   rows, rejected, seen, accepted = [], [], set(), 0
+  families = {}
   limit = {"smoke": 6, "development": 300, "full": None}[subset]
-  for batch in pq.ParquetFile(files[-1]).iter_batches(batch_size=256):
-    for row in batch.to_pylist():
-      name = str(row["filename"])
-      try:
-        if str(row.get("content_props", "unknown")).lower() not in (
-          "0",
-          "0.0",
-          "none",
-          "",
-          "false",
-        ):
-          raise ValueError("unsupported or unknown external-object interaction")
-        # Group at capture day + performer granularity, also enclosing mirror/take variants.
-        group = f"{row['take_date']}:{row['take_actor']}"
-        if "None" in group:
-          raise ValueError("missing split group")
-        split = group_split(group)
-        bvh = source / row["move_soma_uniform_path"]
-        csv = source / row["move_g1_mujoco_path"]
-        for path in (bvh, csv):
-          if not path.resolve().is_relative_to(source.resolve()):
-            raise ValueError("source path escapes dataset root")
-        sha = digest(bvh) + digest(csv)
-        if sha in seen:
-          raise ValueError("duplicate source content")
-        seen.add(sha)
-        dest = (
-          output / split / (hashlib.sha256(name.encode()).hexdigest()[:16] + ".npz")
+  for row in metadata_rows(files[-1], subset, output):
+    name = str(row["filename"])
+    try:
+      if str(row.get("content_props", "unknown")).lower() not in (
+        "0",
+        "0.0",
+        "none",
+        "",
+        "false",
+      ):
+        raise ValueError("unsupported or unknown external-object interaction")
+      # Group at capture day + performer granularity, also enclosing mirror/take variants.
+      group = f"{row['take_date']}:{row['take_actor']}"
+      if "None" in group:
+        raise ValueError("missing split group")
+      split = group_split(group)
+      bvh = source / row["move_soma_uniform_path"]
+      csv = source / row["move_g1_mujoco_path"]
+      for path in (bvh, csv):
+        if not path.resolve().is_relative_to(source.resolve()):
+          raise ValueError("source path escapes dataset root")
+      sha = digest(bvh) + digest(csv)
+      if sha in seen:
+        raise ValueError("duplicate source content")
+      seen.add(sha)
+      dest = output / split / (hashlib.sha256(name.encode()).hexdigest()[:16] + ".npz")
+      dest.parent.mkdir(exist_ok=True)
+      data = convert_pair(bvh, csv, schema)
+      from supermimic.data.audit import motion_fingerprint
+
+      family = motion_fingerprint(data["human_frames"])
+      if family in families and families[family] != split:
+        raise ValueError("mirrored/quantized pose duplicate across dataset splits")
+      families[family] = split
+      np.savez_compressed(dest, **data)
+      rows.append(
+        dict(
+          name=name,
+          pose_family=family,
+          group=group,
+          split=split,
+          path=str(dest.relative_to(output)),
+          source_sha256=sha,
+          sha256=digest(dest),
+          frames=len(data["human_frames"]),
         )
-        dest.parent.mkdir(exist_ok=True)
-        data = convert_pair(bvh, csv, schema)
-        np.savez_compressed(dest, **data)
-        rows.append(
-          dict(
-            name=name,
-            group=group,
-            split=split,
-            path=str(dest.relative_to(output)),
-            source_sha256=sha,
-            sha256=digest(dest),
-            frames=len(data["human_frames"]),
-          )
-        )
-        accepted += 1
-      except (ValueError, KeyError, FileNotFoundError) as e:
-        rejected.append(dict(name=name, reason=str(e)))
-      if limit is not None and accepted >= limit:
-        break
+      )
+      accepted += 1
+    except (ValueError, KeyError, FileNotFoundError) as e:
+      rejected.append(
+        dict(name=name, category=str(row.get("category", "unknown")), reason=str(e))
+      )
     if limit is not None and accepted >= limit:
       break
+  from collections import Counter
+
   manifest = dict(
     version=VERSION,
     source="bones-studio/seed",
@@ -217,6 +227,8 @@ def prepare(source, output, subset):
     schema=schema,
     clips=rows,
     rejected=rejected,
+    rejection_categories=dict(Counter(r["category"] for r in rejected)),
+    rejection_reasons=dict(Counter(r["reason"].split(":")[0] for r in rejected)),
   )
   (output / "manifest.json").write_text(json.dumps(manifest, indent=2))
   if not rows:

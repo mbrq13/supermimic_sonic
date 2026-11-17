@@ -108,6 +108,7 @@ def export(checkpoint, output):
       "joint_velocity",
       "last_action",
     ],
+    action_delay_steps=b["config"].get("action_delay_steps", 0),
     action_limit=model.limit,
     max_onnx_error=max_error,
     action_scale=b["wm"]["dynamics"]["action_scale"].cpu().tolist(),

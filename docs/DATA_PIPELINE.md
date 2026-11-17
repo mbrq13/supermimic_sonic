@@ -41,8 +41,9 @@ output/data/bones_processed --subset development` reads metadata in batches,
 performs BVH FK, validates CSV order against the real G1 model, interpolates
 positions/joints and SLERPs rotations at 50 Hz, and writes one NPZ per clip.
 The same command supports `smoke` (6 accepted), `development` (300 accepted),
-and `full` (all eligible). Subsets currently follow metadata order; diversity
-balancing has not been implemented and must be audited before experiments.
+and `full` (all eligible). Subsets round-robin across category/split buckets with deterministic hashed
+ordering, using a temporary disk-backed metadata index. Actual diversity must
+still be audited against authorized clips.
 
 Canonicalization uses only each resampled frame and its predecessor. History
 pads with the first frame of the same clip. No centered temporal filter is used.
@@ -54,12 +55,16 @@ Checks implemented: dimensions, finite values, unit quaternions, proper basis,
 unique named mapping, human scale, lateral hip order, root-height jumps, paired
 durations, G1 limits, and ankle penetration via actual MuJoCo FK. Explicitly
 reject unknown or object-dependent metadata. Every rejection is recorded.
-Alignment currently verifies duration/declared offset, not signal cross-correlation;
-heading, foot contact quality and near-duplicates need real-data review.
+Alignment checks declared duration/offset and rejects strong root-speed
+cross-correlation lags over a 0.2-second search window. Static/short clips are
+inconclusive. Heading and contact thresholds still need real-data review.
 
 Splits hash capture date + performer into 80/10/10 groups, keeping same-day
 recordings and mirror variants together. Exact source duplicates are rejected.
-Cross-session near-duplicate detection is not yet implemented. Manifests carry
+A mirror-invariant 32-frame pose signature quantized to 3 cm rejects matching
+pose families across splits; this conservative screen cannot certify all near-
+duplicates and may reject equivalent static poses. Category/reason rejection
+summaries are recorded. Manifests carry
 source and output SHA256 hashes; the training loader verifies output checksums
 and rejects group leakage. These checks cannot certify an unseen source schema.
 
@@ -78,8 +83,17 @@ measured `teleop.root_position` (or `root_position` in decoded live packets).
 Without it this translation-aware controller rejects the stream. A root-validity
 mask and position-free model variant are future work. Wrist augmentation from
 protocol v3's six wrist joints is not yet incorporated in this position-only
-representation. The adapter is not complete SONIC wire-protocol support.
+representation. The v3 binary decoder and latest-only ZMQ subscriber are implemented and tested
+with fixtures/localhost transport. The native sender still needs the measured
+root_position extension for this policy contract; wrist angles are decoded as
+diagnostics, not yet used by the learned encoder.
 
 A stale buffer returns `(zero_features, False)`; simulation callers must stop or
 reset, never interpret zeros as a valid command. Repeated frame IDs cannot keep
 an old pose alive. Sender time must be mapped into receiver time before ingestion.
+
+
+Large libraries train in clip-complete reference shards (default 250,000 frames).
+Only one shard's robot/human arrays is resident. The shard schedule is deterministic
+and preserves manifest split membership. A clip larger than the bound is rejected
+with an actionable error instead of truncated. Evaluation similarly streams shards.

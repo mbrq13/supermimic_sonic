@@ -3,7 +3,14 @@
 import numpy as np
 
 
-def write_video(robot, reference, path, fps=25):
+def write_video(
+  robot,
+  reference,
+  path,
+  fps=25,
+  titles=("G1 reference", "Simulated policy"),
+  times=None,
+):
   import imageio.v2 as imageio
   import matplotlib
 
@@ -21,7 +28,7 @@ def write_video(robot, reference, path, fps=25):
         for ax, p, title in zip(
           axes,
           [reference[t], robot[t]],
-          ["G1 reference", "Simulated policy"],
+          titles,
           strict=True,
         ):
           ax.clear()
@@ -30,7 +37,7 @@ def write_video(robot, reference, path, fps=25):
             xlim=(lo[0], hi[0]),
             ylim=(lo[1], hi[1]),
             zlim=(lo[2], hi[2]),
-            title=f"{title}: {t / 50:.2f}s",
+            title=f"{title}: {(t / 50 if times is None else times[t]):.2f}s",
             xlabel="x (m)",
             ylabel="y (m)",
           )

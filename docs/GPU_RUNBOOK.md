@@ -68,12 +68,15 @@ supported by local measurements. Minimum smoke VRAM remains unmeasured.
 
 Selected references use about 580 bytes/frame in core float arrays (71 robot +
 74 human floats), excluding temporary copies, replay and simulator allocations.
-At 50 Hz that is roughly 29 KB/s of motion. 288 hours would be approximately 30 GB
-decimal before overhead if all were eligible. Development size depends on clip
-length, not just clip count. MotionLoader still loads selected references on GPU;
-full-library scaling needs measurement, and streaming conversion does not solve
-GPU residency. Keep at least 30% memory headroom and lower environments/batch size
-before changing numerical precision.
+At the default 250,000-frame shard bound this is about 145 MB decimal, plus
+74 MB for the corrupted human table in robustness training. The full processed
+library stays on persistent storage. Increase `max_reference_frames` to amortize
+rebuild cost only after measuring memory; decrease it for smaller GPUs. Each
+`shard_updates` interval checkpoints and advances deterministically. Evaluation
+uses the same residency bound. 24 GB is now a reasonable unverified starting
+profile for either development or shard-based full-library training; 48/80 GB
+provides room for larger batches and horizons, not a mandatory corpus allocation.
+Keep at least 30% memory headroom before trying lower numerical precision.
 
 Use 50 GB free for code/dependencies/cache and a separate persistent data volume.
 Actual BONES archive and unpacked size could not be inspected through the gate;
@@ -149,8 +152,25 @@ bash scripts/cpu_smoke_test.sh --config configs/full_body_vr/smoke.yaml
 This uses actual CPU MuJoCo-Warp and official learners on synthetic data. It does
 not mark GPU_SMOKE_PASSED or DATA_READY. No physical G1 motor control is provided.
 
-For the partial sensor-robustness stage, first evaluate a selected human run with
+For the sensor and physical robustness stage, first evaluate a selected human run with
 `--mode human`, then use train_human.sh with `human_robust.yaml` and that run as
 `--checkpoint`. Its gate requires successful human validation. Resume human runs
 with their original config, output directory and `--resume`; data is recovered
 from launch.json.
+
+
+## Live POSE simulation (no motor interface)
+
+```bash
+bash scripts/live_pico_sim.sh --checkpoint output/runs/human_decay \
+  --endpoint tcp://127.0.0.1:5556 --clock-offset-seconds 0 --seconds 30
+```
+
+Zero clock offset is valid only for synchronized monotonic clocks (e.g. the same
+host). Provide a measured offset for separate hosts. The inspected sender uses
+1280-byte headers; `--header-size 1024` is available for explicitly verified legacy
+senders. Only POSE v3 is accepted. Supply a measured world root_position array
+alongside the root-local SMPL fields; an unmodified sender omitting translation
+is rejected for this contract. No hardware compatibility claim follows from the
+localhost test. The local CPU loop achieved about 43 steps/s with six missed
+20 ms deadlines during a one-second fixture test; GPU timing remains unmeasured.

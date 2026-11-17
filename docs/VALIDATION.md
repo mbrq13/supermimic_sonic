@@ -6,7 +6,7 @@ to tests/, not downloaded reference repositories. The wrapper isolates PYTHONPAT
 and disables unrelated globally installed pytest plugins (ROS plugins otherwise
 break collection in this machine).
 
-Final local suite: 230 passed (217 upstream + 13 extension tests), with four
+Initial integrated suite: 230 passed (217 upstream + 13 extension tests), with four
 deprecation/driver warnings; lint and formatting passed. Extension tests cover BVH channel FK, paired
 CSV conversion with explicit names, G1 limits, group isolation/checksums, causal
 history and clip boundaries, quaternion/heading/lateral conventions, stale and
@@ -40,8 +40,10 @@ The gate binds the report to the exact checkpoint hash. Compare-human uses the
 same validation loader and seed and rejects mismatched manifest, seed, physics
 substeps, update count or imagination horizon. Wrist-specific error, low-foot horizontal speed (a height-based sliding proxy),
 trajectory NPZ and synchronized tracked-body MP4 are also emitted. Response
-latency and contact-based sliding remain pending; tracked-body video is not a
-photorealistic mesh rendering.
+latency now includes a descriptive body-speed correlation lag proxy (ambiguous
+for static/periodic motions), while calibrated end-to-end latency and contact-based
+sliding remain pending. Tracked-body video is not a photorealistic mesh rendering;
+previews show up to the first 1,000 simulated steps per shard.
 
 Recorded VR is evaluation-only. It requires explicit vr_schema.json; missing
 fields, timestamps, stream mode and quaternion shape are checked. Replay uses a
@@ -57,10 +59,10 @@ of real recording compatibility.
   dataset diversity and near-duplicate leakage across capture sessions.
 - Meaningful baseline convergence and all three adaptation comparisons.
 - Full GPU smoke, memory scaling and reproducible large-data throughput.
-- Full PICO wire transport, wrist orientation augmentation, measured root stream,
+- Actual PICO wire-stream/hardware compatibility, wrist orientation augmentation, measured root stream,
   actual headset clock behavior and tracking interruptions.
-- Physical perturbations/actuator-delay robustness, command-switch responsiveness,
-  response-delay measurement and contact-based sliding.
+- Learned robustness under physical perturbations/actuator delay and command
+  switches, calibrated response-delay measurement and contact-based sliding.
 - Physical G1 deployment is deliberately absent and unverified.
 
 LOCAL_CODE_READY means tested local code, not achievement of the entire research
@@ -69,3 +71,25 @@ FULL_TRAINING_READY remains false until real data and GPU commands are verified.
 
 The recorded-VR JSONL fixture also completed 20 real closed-loop CPU steps with
 zero stale frames and zero physical terminations. No real VR recording was supplied.
+
+
+## Continued implementation evidence
+
+- Clip-complete reference shards were switched during actual CPU Warp training;
+  checkpoint resume selected the next shard and restored optimizer/RNG state.
+- A known action FIFO was tested in real collection, replay and differentiable
+  imagination, including gradient delay and the critic's queue inputs. Actual
+  CPU updates ran with physical velocity pushes and sensor disturbances.
+- Solver line-search limits were reached in the first aggressive random-policy
+  stress fixture. The robustness profile and fixture now use 50 iterations;
+  no warning appeared in the subsequent dedicated robustness run. This is not
+  evidence of learned balance or numerically converged contacts in every case.
+- Root-speed alignment, mirror-family fingerprints and category-stratified
+  metadata selection have fixture regression tests. Real-data thresholds remain
+  unverified.
+- Public v3 wire fixtures and a localhost ZMQ subscriber passed. A one-second
+  publisher-to-policy CPU simulation completed 43 steps, with zero invalid/stale
+  packets and six missed 20 ms deadlines. Hardware verification remains false.
+- Recorded VR replay no longer requires training motions to initialize simulation.
+  It uses a synthetic standing posture only for reset, then measured human commands
+  and simulated proprioception. Live streaming uses the same approach.

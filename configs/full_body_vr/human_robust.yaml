@@ -52,6 +52,10 @@ runner:
       noise_std: 0.01
       drop_probability: 0.05
       max_delay_frames: 5
+      packet_drop_probability: 0.05
+      outage_probability: 0.002
+      outage_frames: 25
+      timeout_frames: 10
     velocity:
       lin_vel_x_range:
       - -1.5
@@ -91,6 +95,7 @@ runner:
     steepness: 25.0
     explore: 0.5
     keep: 0.1
+  action_delay_steps: 2
 experiment:
   strategy: direct
   freeze_steps: 1000
@@ -99,3 +104,10 @@ experiment:
   collect_steps: 4
   action_limit: 1.0
   stage: robustness
+  push_velocity_m_s: 0.3
+  push_interval_s:
+  - 1.0
+  - 3.0
+max_reference_frames: 250000
+shard_updates: 1000
+solver_ls_iterations: 50

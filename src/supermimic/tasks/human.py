@@ -15,30 +15,53 @@ class HumanTaskCfg:
   noise_std: float = 0.0
   drop_probability: float = 0.0
   max_delay_frames: int = 0
+  packet_drop_probability: float = 0.0
+  outage_probability: float = 0.0
+  outage_frames: int = 25
+  timeout_frames: int = 10
+
+  @property
+  def disturbed(self):
+    return any(
+      (
+        self.noise_std,
+        self.drop_probability,
+        self.max_delay_frames,
+        self.packet_drop_probability,
+        self.outage_probability,
+      )
+    )
+
+  def __post_init__(self):
+    if (
+      self.history < 1
+      or self.max_delay_frames < 0
+      or self.noise_std < 0
+      or self.outage_frames < 1
+      or self.timeout_frames < 1
+    ):
+      raise ValueError("invalid human history/delay/noise/timeout configuration")
+    if any(
+      not 0 <= p <= 1
+      for p in (
+        self.drop_probability,
+        self.packet_drop_probability,
+        self.outage_probability,
+      )
+    ):
+      raise ValueError("sensor probabilities must be in [0, 1]")
 
 
 def make_human_task(cfg):
   def extract(motion, times, aux):
     del aux  # Simulator state must never influence human command features.
-    table = motion.human_frames
+    table = motion.human_disturbed_frames if cfg.disturbed else motion.human_frames
     ends = motion.motion_ends
     clip = torch.searchsorted(ends, times, right=True).clamp(max=len(ends) - 1)
     starts = torch.cat([ends.new_zeros(1), ends[:-1]])[clip]
-    delay = torch.randint(cfg.max_delay_frames + 1, times.shape, device=times.device)
     offsets = torch.arange(1 - cfg.history, 1, device=times.device)
-    idx = torch.maximum(times[:, None] - delay[:, None] + offsets, starts[:, None])
-    goal = table[idx].clone()
-    if cfg.noise_std:
-      goal[..., :51] += torch.randn_like(goal[..., :51]) * cfg.noise_std
-    if cfg.drop_probability:
-      drop = torch.rand(*goal.shape[:2], 17, device=goal.device) < cfg.drop_probability
-      goal[..., :51] = (
-        goal[..., :51]
-        .reshape(*goal.shape[:2], 17, 3)
-        .masked_fill(drop[..., None], 0)
-        .flatten(-2)
-      )
-      goal[..., 51:68] *= ~drop
+    idx = torch.maximum(times[:, None] + offsets, starts[:, None])
+    goal = table[idx]
     return goal.flatten(1)
 
   return TaskSpec(

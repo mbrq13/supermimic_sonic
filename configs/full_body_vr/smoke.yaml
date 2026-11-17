@@ -85,6 +85,7 @@ runner:
     steepness: 25.0
     explore: 0.5
     keep: 0.1
+  action_delay_steps: 0
 experiment:
   strategy: direct
   freeze_steps: 0
@@ -92,3 +93,5 @@ experiment:
   unfreeze_last_layers: 2
   collect_steps: 4
   action_limit: 1.0
+max_reference_frames: 1000
+shard_updates: 1000

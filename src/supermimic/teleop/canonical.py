@@ -94,8 +94,11 @@ class Canonicalizer:
         [p[0, 2], np.cos(yaw - self.yaw), np.sin(yaw - self.yaw)],
       ]
     )
+    result = result.astype(np.float32)
+    if not np.isfinite(result).all() or np.max(np.abs(local[mask])) > 5.0:
+      raise ValueError("invalid canonical scale or feature overflow")
     self.previous_root, self.previous_time = p[0].copy(), timestamp
-    return result.astype(np.float32)
+    return result
 
 
 def causal_history(frames, length):

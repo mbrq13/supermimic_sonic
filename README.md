@@ -12,14 +12,19 @@ Install [uv](https://docs.astral.sh/uv/):
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Clone both repos as siblings:
+The full-body VR development branch keeps dependencies under ignored `output/`:
 
 ```bash
-mkdir supermimic_ws && cd supermimic_ws
-git clone git@github.com:HybridRobotics/supermimic.git
-git clone git@github.com:HybridRobotics/mjlab_research.git
-cd supermimic
+bash scripts/bootstrap_local.sh
+bash scripts/verify_readiness.sh
+bash scripts/cpu_smoke_test.sh --config configs/full_body_vr/smoke.yaml
 ```
+
+See [architecture](docs/ARCHITECTURE.md), [data contract](docs/DATA_PIPELINE.md),
+[training](docs/TRAINING.md), [validation status](docs/VALIDATION.md), and the
+[GPU runbook](docs/GPU_RUNBOOK.md). The integrated CPU training path is tested on
+synthetic fixtures. Authorized BONES access, GPU validation, full PICO integration
+and a useful trained controller remain pending. No robot motor control is included.
 
 ## Usage
 

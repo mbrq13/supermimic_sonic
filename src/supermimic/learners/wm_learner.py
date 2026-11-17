@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 @dataclass
 class WorldModelLearnerCfg:
+  compile: bool = True
+  cuda_graphs: bool = True
+  optimizer: str = "muon"
   lr: float = 2e-4
   num_batches: int = 10
   batch_size: int = 2048
@@ -59,7 +62,9 @@ class WorldModelLearner:
     self.device = device
 
     self._all_params = list(dynamics.parameters())
-    self.optimizers = build_optimizers([dynamics], self.cfg.lr, device=self.device)
+    self.optimizers = build_optimizers(
+      [dynamics], self.cfg.lr, device=self.device, kind=cfg.optimizer
+    )
 
     # Bryson's rule: each named channel group is weighted 1 / nominal_error^2.
     self.loss_group_weights = {
@@ -67,12 +72,14 @@ class WorldModelLearner:
       for name, attr in representation.LOSS_WEIGHT_CONFIG.items()
     }
 
-    self._compiled_rollout = torch.compile(self._rollout)
-    self._compiled_compute_losses = torch.compile(self._compute_losses)
-    self._compiled_represent = torch.compile(self.representation.represent)
+    compile_fn = torch.compile if cfg.compile else lambda f: f
+    self._compiled_rollout = compile_fn(self._rollout)
+    self._compiled_compute_losses = compile_fn(self._compute_losses)
+    self._compiled_represent = compile_fn(self.representation.represent)
     self._captured_update = CapturedUpdate(
       self._update_from,
       lambda: graph_state([dynamics, representation], self.optimizers),
+      enabled=cfg.cuda_graphs,
     )
 
   def update_normalization(self, states: torch.Tensor, actions: torch.Tensor) -> None:

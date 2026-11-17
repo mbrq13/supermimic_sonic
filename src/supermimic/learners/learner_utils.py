@@ -15,10 +15,17 @@ def build_optimizers(
   lr: float,
   betas: tuple[float, float] = (0.9, 0.999),
   device: str = "cpu",
+  kind: str = "muon",
 ) -> list[torch.optim.Optimizer]:
   """Muon on the Linear weights between the first and the last Linear of each
   ``nn.Sequential`` in ``modules``, fused capturable Adam on the rest, both at
   ``lr``. Muon's ``lr`` is a float, fixed once an update is captured."""
+  if kind == "adam":
+    return [
+      torch.optim.Adam([p for m in modules for p in m.parameters()], lr=lr, betas=betas)
+    ]
+  if kind != "muon":
+    raise ValueError(f"unknown optimizer {kind}")
   hidden = [
     linear.weight
     for module in modules
@@ -46,11 +53,17 @@ def _optimize_step(
   """Run one optimizer step: zero_grad -> backward -> optional clip -> step."""
   for optimizer in optimizers:
     optimizer.zero_grad(set_to_none=True)
+  eager = not (loss.is_cuda and torch.cuda.is_current_stream_capturing())
+  if eager and not torch.isfinite(loss).all():
+    raise FloatingPointError("nonfinite training loss; checkpoint remains unchanged")
   loss.backward()
   grad_norm = None
   if params is not None and max_norm is not None:
     # Don't set error_if_nonfinite=True: it forces a per-step CPU<->GPU sync.
-    grad_norm = torch.nn.utils.clip_grad_norm_(params, max_norm=max_norm)
+    params = list(params)
+    grad_norm = torch.nn.utils.clip_grad_norm_(
+      params, max_norm=max_norm, error_if_nonfinite=eager
+    )
     if clip_value > 0:
       torch.nn.utils.clip_grad_value_(params, clip_value)
   for optimizer in optimizers:
@@ -98,7 +111,9 @@ class CapturedUpdate:
     fn: Callable[[TensorDict], dict[str, torch.Tensor]],
     state: Callable[[], list[torch.Tensor]],
     warmup: int = 3,
+    enabled: bool = True,
   ):
+    self.enabled = enabled
     self._fn = fn
     self._state = state
     self._warmup = warmup
@@ -109,7 +124,7 @@ class CapturedUpdate:
 
   def __call__(self, inputs: TensorDict) -> dict[str, torch.Tensor]:
     state = self._state()
-    if not state[0].is_cuda:
+    if not self.enabled or not state[0].is_cuda:
       return self._fn(inputs)
     with torch.cuda.device(state[0].device):
       stream, pool = _capture_stream_and_pool(state[0].device)

@@ -506,7 +506,9 @@ class SuperMimicRunner(BaseRunner[SuperMimicRunnerCfg]):
   def _init_policy(self) -> None:
     actor = build_actor(self.cfg, self._wm, self.device)
     self._active_task_specs = [
-      ts for ts in actor.task_specs if self.cfg.slot_mix.get(ts.name, 0.0) > 0.0
+      ts
+      for ts in actor.task_specs
+      if ts.name == "motion" or self.cfg.slot_mix.get(ts.name, 0.0) > 0.0
     ]
 
     print("[INFO] Sim slot ranges:")
@@ -534,7 +536,7 @@ class SuperMimicRunner(BaseRunner[SuperMimicRunnerCfg]):
       termination_softness=self.cfg.termination_softness,
       device=self.device,
     )
-    if torch.cuda.is_available():
+    if torch.cuda.is_available() and self.cfg.policy.compile:
       self.wm_env.step = torch.compile(self.wm_env.step)
       self.wm_env.reset = torch.compile(self.wm_env.reset)
 

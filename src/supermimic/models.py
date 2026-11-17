@@ -132,6 +132,7 @@ class MultiEncoderAE(nn.Module):
     super().__init__()
     if not task_specs:
       raise ValueError("task_specs must be non-empty")
+    self.action_limit: float | None = None
     self.obs_dim = obs_dim
     self.history_length = history_length
     self.latent_dim = latent_dim
@@ -198,7 +199,12 @@ class MultiEncoderAE(nn.Module):
 
     z = torch.cat([torch.tanh(eo) for eo in enc_outs], dim=0)
     history_n = self.obs_normalizer(obs_td["history"])
-    return self.decoder(torch.cat([z, history_n.flatten(start_dim=1)], dim=-1))
+    action = self.decoder(torch.cat([z, history_n.flatten(start_dim=1)], dim=-1))
+    return (
+      action
+      if self.action_limit is None
+      else action.clamp(-self.action_limit, self.action_limit)
+    )
 
   def _compute_aux_loss(
     self, obs_td: TensorDict, slots: list[tuple[int, int]]

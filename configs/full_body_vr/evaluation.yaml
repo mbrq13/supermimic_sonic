@@ -1,0 +1,4 @@
+max_body_error_m: 0.15
+max_fall_rate: 0.05
+min_completion: 0.9
+seed: 42

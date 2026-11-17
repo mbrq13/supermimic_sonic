@@ -19,6 +19,9 @@ from supermimic.learners.learner_utils import (
 
 @dataclass
 class BpttPolicyLearnerCfg:
+  compile: bool = True
+  cuda_graphs: bool = True
+  optimizer: str = "muon"
   lr: float = 2e-4
   num_batches: int = 1
   batch_size: int = 4096
@@ -72,12 +75,20 @@ class BpttPolicyLearner:
     self.cfg = cfg
     self.actor_params = list(self.actor.parameters())
     self.actor_optimizers = build_optimizers(
-      [self.actor], self.cfg.lr, betas=(0.9, self.cfg.beta2), device=device
+      [self.actor],
+      self.cfg.lr,
+      betas=(0.9, self.cfg.beta2),
+      device=device,
+      kind=cfg.optimizer,
     )
     self._rollout_actor = (
-      torch.compile(self.actor) if torch.device(device).type == "cuda" else self.actor
+      torch.compile(self.actor)
+      if cfg.compile and torch.device(device).type == "cuda"
+      else self.actor
     )
-    self._captured_update = CapturedUpdate(self._update_from, self._graph_state)
+    self._captured_update = CapturedUpdate(
+      self._update_from, self._graph_state, enabled=cfg.cuda_graphs
+    )
 
   def update(self) -> dict[str, torch.Tensor]:
     self.actor.train()
@@ -158,7 +169,9 @@ class ActorCriticPolicyLearner(BpttPolicyLearner):
   ):
     super().__init__(policy, wm_env, cfg, device)
     self.critic = critic
-    self.critic_optimizers = build_optimizers([critic], self.cfg.lr, device=device)
+    self.critic_optimizers = build_optimizers(
+      [critic], self.cfg.lr, device=device, kind=cfg.optimizer
+    )
     self._v_max = self.wm_env.max_step_reward / (1 - self.cfg.gamma)
 
   def _bootstrap(

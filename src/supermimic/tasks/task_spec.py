@@ -196,6 +196,7 @@ class VelocityTaskCfg:
 class TasksCfg:
   """Per-task hyperparameters. Field order defines slot block ordering."""
 
+  human: dict = field(default_factory=dict)
   velocity: VelocityTaskCfg = field(default_factory=VelocityTaskCfg)
 
 
@@ -205,7 +206,10 @@ def resolve_task_specs(
   num_goals: int,
   device: str = "cpu",
 ) -> list[TaskSpec]:
-  return [
+  from supermimic.tasks.human import HumanTaskCfg, make_human_task
+
+  human = HumanTaskCfg(**tasks.human)
+  specs = [
     make_motion_task(representation, num_goals),
     make_velocity_task(
       tasks.velocity.lin_vel_x_range,
@@ -216,3 +220,7 @@ def resolve_task_specs(
       device,
     ),
   ]
+
+  if human.enabled:
+    specs.append(make_human_task(human))
+  return specs

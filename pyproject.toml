@@ -14,10 +14,14 @@ dependencies = [
     "mjlab",
     "ruff>=0.14.10",
     "viser>=1.0.24",
+    "pyyaml>=6",
+    "huggingface-hub>=0.30",
+    "pyarrow>=19",
+    "onnxruntime>=1.20",
 ]
 
 [tool.uv.sources]
-mjlab = { path = "../mjlab_research", editable = true }
+mjlab = { path = "output/references/mjlab_research", editable = true }
 
 [tool.ruff]
 src = ["src"]
@@ -41,3 +45,6 @@ dev = [
     "pyright>=1.1.408",
     "pytest>=9.0.2",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

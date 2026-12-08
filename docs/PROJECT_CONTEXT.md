@@ -1,6 +1,7 @@
 # Full-body VR teleoperation: project context
 
-This is the entry point for work on the `full-body-vr` branch. The goal is to
+This is the entry point for the [`supermimic_sonic`](https://github.com/mbrq13/supermimic_sonic)
+research repository. The goal is to
 train a Unitree G1 controller that follows a human's full-body motion in
 simulation at 50 Hz, using a causal VR pose stream. The intended outcome is a
 controller whose legs, trunk and arms respond to the operator while maintaining
@@ -75,16 +76,18 @@ screening, group-exclusive splits and checksummed manifests. See
 [DATA_PIPELINE.md](DATA_PIPELINE.md) for the exact contract. A small accepted
 subset should be inspected visually before full processing.
 
-The current human command is five causal frames of 74 values each: 17 semantic
-joint positions relative to the current heading, 17 validity flags, root
+The current human command is five causal frames of 102 values each: 24 semantic
+joint positions relative to the current heading, 24 validity flags, root
 velocity, pelvis height and heading. Robot input is three frames of 93
 proprioceptive values. The actor produces 29 bounded G1 joint actions. Offline
 paired clips and live streams must yield the same canonical features and
 normalization. Current features omit wrist orientation. The documented
-[SONIC](https://github.com/NVlabs/GR00T-WholeBodyControl) POSE stream can omit
-root translation, while this actor requires a measured root position for that
-frame convention. Such packets are rejected until a measured position is added
-or a separately trained position-free variant is validated.
+[SONIC](https://github.com/NVlabs/GR00T-WholeBodyControl) POSE stream can omit root
+translation. The default measured-root model rejects such packets. A separately
+trained `pose_only` variant now masks velocity/absolute height consistently in
+training and inference and accepts translation-free packets. This is tested code,
+not evidence of learned locomotion. See [the experiment path](VR_IMPLEMENTATION_PATH.md).
+
 
 ## Repository map
 
@@ -118,17 +121,18 @@ policy. Exact environment versions and transfer options are in the runbook.
 | [NVIDIA GR00T WholeBodyControl / SONIC](https://github.com/NVlabs/GR00T-WholeBodyControl) | Public SMPL, wrist, PICO and POSE stream conventions; comparison model family. | Weight compatibility with this SuperMimic actor. |
 | [MorphMimic](https://github.com/lzyang2000/morphmimic) | External comparison for BONES human sidecars, keypoint interface and per-clip evaluation. | Evidence that multi-robot sharing improves this single-G1 controller. |
 | [XMimic](https://github.com/nico-bohlinger/xmimic) | External comparison for training throughput. | A reason to change the official PyTorch training path before GPU profiling. |
-| [Other BONES-trained motion trackers](https://github.com/CuboiLeo/SuperMimic-Reproduced) | Baseline results and evaluation-protocol comparisons. | Drop-in checkpoints for the human encoder. |
+| [Official SuperMimic benchmark](https://github.com/HybridRobotics/supermimic/blob/main/src/supermimic/scripts/benchmark.py) | Upstream motion-tracking evaluation reference. | Held-out human teleoperation performance in this branch. |
 
 These references inform contracts and hypotheses. No weights from another
 trainer are loaded into this extension, and no external performance result is
 claimed as our result. Use the original repositories' licenses and attribution
 when evaluating or reusing their artifacts. Research tradeoffs and decisions
-are recorded in [DECISIONS.md](DECISIONS.md).
+are recorded in [DECISIONS.md](DECISIONS.md). A compact list of author-published
+papers, official repositories and their roles is in [SOURCES.md](SOURCES.md).
 
 ## Current evidence and next gate
 
-The last local readiness run passed 239 tests plus lint and formatting. A CPU
+The v2 local readiness run passed 245 tests plus lint and formatting. A CPU
 smoke run used actual mjlab/MuJoCo-Warp collection and official world-model,
 actor and critic updates, then restored a checkpoint and checked ONNX parity.
 The short synthetic policy failed closed-loop physical validation. A localhost

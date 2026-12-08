@@ -148,9 +148,28 @@ def run_sharded(config, data, output, checkpoint=None, resume=False, fixture=Fal
     iteration = saved["iteration"]
     del saved
   limit = config["runner"]["max_iterations"]
+  required = (len(shards) - 1) * shard_updates + 1
+  coverage = dict(
+    shard_count=len(shards),
+    shard_updates=shard_updates,
+    max_iterations=limit,
+    minimum_updates_to_visit_all=required,
+    visits_all_shards=limit >= required,
+  )
+  Path(output).mkdir(parents=True, exist_ok=True)
+  (Path(output) / "reference_schedule.json").write_text(json.dumps(coverage, indent=2))
+  if limit < required:
+    raise ValueError(
+      f"training budget visits only part of the corpus: {coverage}; reduce shard_updates or increase max_iterations"
+    )
   while iteration < limit:
     shard_id = shard_for_iteration(iteration, shard_updates, len(shards))
     next_boundary = min(limit, (iteration // shard_updates + 1) * shard_updates)
+    if (
+      str(config.get("device", "cuda:0")).startswith("cuda")
+      and torch.cuda.is_available()
+    ):
+      torch.cuda.reset_peak_memory_stats(config.get("device", "cuda:0"))
     runner = build(config, data, output, fixture=fixture, files=shards[shard_id])
     try:
       if resume or iteration:

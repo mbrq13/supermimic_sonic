@@ -67,7 +67,9 @@ def _evaluate_subset(
       history = None
       stale = 0
       for episode, _tick, goal, valid in causal_replay(
-        data, history=config["runner"]["tasks"]["human"]["history"]
+        data,
+        history=config["runner"]["tasks"]["human"]["history"],
+        root_mode=config["runner"]["tasks"]["human"].get("root_mode", "measured"),
       ):
         if episode != episode_prev or not valid:
           runner.reset_inference()

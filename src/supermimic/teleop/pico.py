@@ -14,11 +14,13 @@ from supermimic.teleop.canonical import (
 
 
 class PicoAdapter:
-  def __init__(self, history=5, timeout=0.2, basis=None):
+  def __init__(self, history=5, timeout=0.2, basis=None, root_mode="measured"):
+    if history < 1 or not np.isfinite(timeout) or timeout <= 0:
+      raise ValueError("invalid history or timeout")
     self.history, self.timeout = history, timeout
     self.basis = rotation_matrix(np.eye(3) if basis is None else basis)
-    self.canonical = Canonicalizer()
-    self.frames = deque(maxlen=history)
+    self.canonical = Canonicalizer(root_mode=root_mode)
+    self.frames = deque(maxlen=4096)
     self.timestamp = None
     self.frame_index = None
 
@@ -39,16 +41,16 @@ class PicoAdapter:
     if self.frame_index is not None and index <= self.frame_index:
       raise ValueError("repeated or regressing tracking frame")
     p = np.asarray(packet["smpl_joints"], dtype=float)
-    if p.shape not in ((24, 3), (22, 3)):
-      raise ValueError("SMPL joints must be (24,3) or (22,3), metres")
+    if p.shape != (24, 3):
+      raise ValueError("SMPL joints must be (24,3), metres; v2 requires all 24 slots")
     q = quaternion_wxyz(packet["body_quat_w"])
     frame_kind = packet.get("coordinate_frame")
     if frame_kind == "sonic_root_local":
-      if "root_position" not in packet:
+      if "root_position" not in packet and self.canonical.root_mode == "measured":
         raise ValueError(
           "SONIC local joints omit root translation; supply measured root_position for this policy contract"
         )
-      root = np.asarray(packet["root_position"], dtype=float)
+      root = np.asarray(packet.get("root_position", np.zeros(3)), dtype=float)
       if root.shape != (3,) or not np.isfinite(root).all():
         raise ValueError("invalid measured root position")
       p = q.apply(p - p[0]) + root
@@ -63,9 +65,11 @@ class PicoAdapter:
     frame = self.canonical.frame(
       p[list(SMPL_INDICES)] @ self.basis.T, q[[3, 0, 1, 2]], t, mask[list(SMPL_INDICES)]
     )
-    if not self.frames:
-      self.frames.extend([frame.copy() for _ in range(self.history)])
-    self.frames.append(frame)
+    self.frames.append((t, frame))
+    # Retain a predecessor for every 50 Hz query, independent of sender rate.
+    cutoff = t - self.history * 0.02 - self.timeout
+    while len(self.frames) > 1 and self.frames[1][0] < cutoff:
+      self.frames.popleft()
     self.timestamp, self.frame_index = t, index
 
   def sample(self, now):
@@ -76,4 +80,8 @@ class PicoAdapter:
     ):
       # A caller must stop/reset simulation, not execute this as a motor command.
       return np.zeros(self.history * FRAME_DIM, np.float32), False
-    return np.concatenate(self.frames), True
+    times = np.array([t for t, _ in self.frames])
+    ticks = now + np.arange(1 - self.history, 1) * 0.02
+    indices = np.maximum(np.searchsorted(times, ticks + 1e-7, side="right") - 1, 0)
+    samples = list(self.frames)
+    return np.concatenate([samples[i][1] for i in indices]), True

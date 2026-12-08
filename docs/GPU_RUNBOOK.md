@@ -1,39 +1,19 @@
 # GPU runbook
 
-The development branch is local: `full-body-vr`. Nothing was pushed publicly.
+The development code is published at
+[`mbrq13/supermimic_sonic`](https://github.com/mbrq13/supermimic_sonic).
 Commands below are implemented; GPU execution and real-data training are not yet
 verified. First run local readiness and inspect its explicit status fields.
 
-## Transfer the completed branch
-
-Choose one option after reviewing and committing the changes:
+## Get the code on a GPU host
 
 ```bash
-# Option A: repository you control (set YOUR_REMOTE explicitly).
-git remote add training YOUR_REMOTE
-git push training full-body-vr
-# GPU host:
-git clone --branch full-body-vr YOUR_REMOTE supermimic
+git clone https://github.com/mbrq13/supermimic_sonic.git
+cd supermimic_sonic
 ```
 
-```bash
-# Option B: bundle; includes Git history and tracked changes, no ignored data.
-git bundle create output/supermimic.bundle full-body-vr
-scp output/supermimic.bundle GPU_HOST:~/
-# GPU host:
-git clone --branch full-body-vr ~/supermimic.bundle supermimic
-```
-
-```bash
-# Option C: transfer only committed changes relative to inspected upstream.
-git diff --binary 7e94b073940b7a19b9a82ff01e191cfb35c4ba91 HEAD > output/full_body_vr.patch
-scp output/full_body_vr.patch GPU_HOST:~/
-# GPU host:
-git clone https://github.com/HybridRobotics/supermimic.git supermimic
-cd supermimic
-git checkout -b full-body-vr 7e94b073940b7a19b9a82ff01e191cfb35c4ba91
-git apply ~/full_body_vr.patch
-```
+The repository contains code and documentation only. Keep licensed datasets,
+checkpoints and runs on authorized private storage; `output/` is ignored.
 
 ## Environment and resource planning
 
@@ -66,17 +46,26 @@ throughput or cost benchmarks. Rent a short smoke session first; do not reserve 
 long training job until the smoke and data audit pass. No GPU-hours estimate is
 supported by local measurements. Minimum smoke VRAM remains unmeasured.
 
-Selected references use about 580 bytes/frame in core float arrays (71 robot +
-74 human floats), excluding temporary copies, replay and simulator allocations.
-At the default 250,000-frame shard bound this is about 145 MB decimal, plus
-74 MB for the corrupted human table in robustness training. The full processed
-library stays on persistent storage. Increase `max_reference_frames` to amortize
-rebuild cost only after measuring memory; decrease it for smaller GPUs. Each
-`shard_updates` interval checkpoints and advances deterministically. Evaluation
-uses the same residency bound. 24 GB is now a reasonable unverified starting
-profile for either development or shard-based full-library training; 48/80 GB
-provides room for larger batches and horizons, not a mandatory corpus allocation.
-Keep at least 30% memory headroom before trying lower numerical precision.
+Reference arrays in v2 use 692 bytes/frame (71 robot + 102 human float32
+values), excluding offsets and all other allocations. A 250,000-frame shard needs
+about 173 MB decimal for these arrays; disturbed human frames add 102 MB. These
+are reference-only figures, not training VRAM estimates. The pinned MotionLoader
+also eagerly reads each selected NPZ on the CPU and concatenates fields, so host
+memory has transient copies. Replay, simulator/Warp, networks, optimizer state,
+FK and imagined-rollout autograd add separate allocations.
+
+Every metrics row now records measured reference/replay tensor storage, process
+peak RSS, and (on CUDA) Torch allocated/reserved/peak bytes plus device-wide used
+memory. Torch counters do not include all Warp allocations; device-wide usage also
+includes other processes. Compare with `nvidia-smi` on an otherwise idle GPU. CUDA
+peak counters reset before each shard build; process peak RSS is lifetime peak.
+No GPU capacity or throughput guarantee has been measured on this machine.
+
+Profiles now switch every 100 updates. `reference_schedule.json` reports the
+shard count and coverage; training refuses a budget that cannot visit every shard.
+One visit is not convergence or adequate exposure. Rebuilding recollects replay and
+resets the failure sampler, so measure this overhead before choosing the final
+interval. Keep at least 30% memory headroom in a measured profiling run.
 
 Use 50 GB free for code/dependencies/cache and a separate persistent data volume.
 Actual BONES archive and unpacked size could not be inspected through the gate;
@@ -167,9 +156,10 @@ bash scripts/live_pico_sim.sh --checkpoint output/runs/human_decay \
 
 Zero clock offset is valid only for synchronized monotonic clocks (e.g. the same
 host). Provide a measured offset for separate hosts. The inspected sender uses
-1280-byte headers; `--header-size 1024` is available for explicitly verified legacy
-senders. Only POSE v3 is accepted. Supply a measured world root_position array
-alongside the root-local SMPL fields; an unmodified sender omitting translation
-is rejected for this contract. No hardware compatibility claim follows from the
-localhost test. The local CPU loop achieved about 43 steps/s with six missed
-20 ms deadlines during a one-second fixture test; GPU timing remains unmeasured.
+1280-byte headers; `--header-size 1024` is for verified legacy senders. Only POSE v3
+is accepted. Root-local input without translation requires a checkpoint trained with
+`root_mode: pose_only` (see `human_pose_only_direct.yaml` and
+`human_pose_only_decay.yaml`), not the default measured-root checkpoint.
+
+See [the implementation and experiment path](VR_IMPLEMENTATION_PATH.md) for the
+24-joint migration, action-guidance ablations and simulation acceptance sequence.

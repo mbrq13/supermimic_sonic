@@ -50,7 +50,10 @@ def main():
     runner.restore(a.checkpoint)
     configure_live_terminations(runner)
     policy = InferencePolicy(runner.policy_learner.actor).to(runner.device).eval()
-    adapter = PicoAdapter(history=config["runner"]["tasks"]["human"]["history"])
+    adapter = PicoAdapter(
+      history=config["runner"]["tasks"]["human"]["history"],
+      root_mode=config["runner"]["tasks"]["human"].get("root_mode", "measured"),
+    )
     transport = PoseSubscriber(a.endpoint, a.clock_offset_seconds, a.header_size)
     runner.reset_inference()
     history = None

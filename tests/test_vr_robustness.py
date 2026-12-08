@@ -11,7 +11,7 @@ from supermimic.data.fixtures import standing
 from supermimic.data.prepare import digest
 from supermimic.data.shards import reference_shards, shard_for_iteration
 from supermimic.tasks.human import HumanTaskCfg
-from supermimic.teleop.canonical import FRAME_DIM
+from supermimic.teleop.canonical import FRAME_DIM, JOINTS, MIRROR_PAIRS, POSITION_DIM
 from supermimic.teleop.disturbances import corrupt_clip
 
 
@@ -89,18 +89,34 @@ def test_sharded_delay_push_real_training_and_resume(tmp_path):
   config["runner"]["action_delay_steps"] = 1
   config["solver_ls_iterations"] = 50
   config["runner"]["tasks"]["human"].update(
+    root_mode="pose_only",
     noise_std=0.005,
     max_delay_frames=2,
     packet_drop_probability=0.1,
     outage_probability=0.01,
     outage_frames=5,
   )
-  config["experiment"].update(push_velocity_m_s=0.2, push_interval_s=[0.02, 0.04])
+  config["experiment"].update(
+    push_velocity_m_s=0.2,
+    push_interval_s=[0.02, 0.04],
+    strategy="decay",
+    action_bc_weight=0.5,
+  )
   output = tmp_path / "run"
   output.mkdir()
   (output / "launch.json").write_text(json.dumps(dict(config=config, data=str(root))))
   run_sharded(config, str(root), output, fixture=True)
   saved = torch.load(output / "checkpoint.pt", weights_only=False, map_location="cpu")
+  metrics = [
+    json.loads(line) for line in (output / "metrics.jsonl").read_text().splitlines()
+  ]
+  assert all(row["action_bc_weight"] > 0 for row in metrics)
+  assert all(
+    row["reference_frames"] <= 20
+    and row["reference_tensor_bytes"] > 0
+    and row["replay_tensor_bytes"] > 0
+    for row in metrics
+  )
   assert saved["iteration"] == 2
   assert len(saved["data_files"]) == 1
   assert saved["config"]["action_delay_steps"] == 1
@@ -138,9 +154,9 @@ def test_alignment_detects_shift_and_mirror_fingerprint():
   assert alignment_audit(human, human)["lag_frames"] == 0
   frames = rng.normal(0, 0.2, (100, FRAME_DIM))
   mirrored = frames.copy()
-  p = mirrored[:, :51].reshape(100, 17, 3)
+  p = mirrored[:, :POSITION_DIM].reshape(100, len(JOINTS), 3)
   p[..., 1] *= -1
-  for left, right in ((1, 2), (3, 4), (5, 6), (11, 12), (13, 14), (15, 16)):
+  for left, right in MIRROR_PAIRS:
     p[:, [left, right]] = p[:, [right, left]]
   assert motion_fingerprint(frames) == motion_fingerprint(mirrored)
 

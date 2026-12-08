@@ -22,8 +22,8 @@
    Do not downgrade upstream physics dependencies merely to claim a GPU pass.
 7. Current PICO public sender drops root translation. Require an explicit measured
    position when converting root-local packets. Alternative: infer translation or
-   fabricate zero root. Rejected for this contract. A masked translation-free variant
-   is a research extension, not implemented compatibility.
+   fabricate zero root. Rejected for this contract. The v2 `pose_only` variant now masks translation-dependent features in both
+   training and inference. Its code is tested; its learned performance is pending.
 8. Local checkpoints avoid required W&B credentials/uploads. Optimizers and RNGs
    are persisted; replay is recollected. Risk: resume is statistically reproducible,
    not an exact replay of a paused simulator. Test restoration and document this.
@@ -52,16 +52,16 @@ license must accompany any authorized raw/derived dataset distribution.
 12. Implement a small standalone v3 reader and latest-only subscriber. Public
     sender code uses a 1280-byte header despite older prose saying 1024; the reader
     requires an explicit supported size. Protocol tests and localhost simulation
-    passed, but no headset was connected. The measured root-position extension
-    remains necessary; wrist fields are diagnostic only.
+    passed, but no headset was connected. The measured-root policy still needs a root-position extension; the separately
+    trained v2 pose-only policy does not. Wrist fields remain diagnostic only.
 
 ## Research priorities after cross-project review (2026-11-17)
 
-The comparison target at `leoperezz/supermimic-teleop` commit `6d20b03` is a fork
-of official SuperMimic. Its baseline-first and causal-human ideas overlap with our
-independent extension and with official SuperMimic/SONIC interfaces. A local
-added-line comparison found no meaningful copied code block; shared long blocks
-are inherited upstream code. This is a source audit, not proof of idea priority.
+Implementation references are the original SuperMimic, mjlab, NVIDIA SONIC and
+MorphMimic projects. Similar choices in third-party forks do not establish idea
+priority or evidence that this branch works. The exact causal feature contract,
+baseline gate and direct/fixed/decaying guidance comparison are local design
+choices whose effectiveness still needs experiments.
 
 Prioritize evidence over combining architectures:
 
@@ -90,5 +90,50 @@ Prioritize evidence over combining architectures:
 Primary references: https://github.com/HybridRobotics/supermimic,
 https://github.com/NVlabs/GR00T-WholeBodyControl,
 https://github.com/nico-bohlinger/xmimic,
-https://github.com/lzyang2000/morphmimic,
-https://github.com/leoperezz/supermimic-teleop.
+https://github.com/lzyang2000/morphmimic.
+
+## Conversion and human-interface source map (2026-11-17)
+
+- [NVIDIA SONIC data processing](https://github.com/NVlabs/GR00T-WholeBodyControl/tree/main/gear_sonic/data_process)
+  provides `convert_soma_csv_to_motion_lib.py`, `filter_and_copy_bones_data.py`
+  and `extract_soma_joints_from_bvh.py`. These are references for BONES CSV
+  interpretation, name filtering and human skeleton extraction; their output
+  is not automatically compatible with this branch's NPZ/manifest contract.
+- [mjlab CSV conversion](https://github.com/mujocolab/mjlab/blob/main/src/mjlab/scripts/csv_to_npz.py)
+  supplies a robot-motion conversion reference. Human pairing, canonical features
+  and dataset splits require additional processing.
+- [MorphMimic](https://github.com/lzyang2000/morphmimic#data)
+  provides `convert_seed`, `convert_human` and `check_human` for 50 Hz robot
+  clips and SOMA-derived human sidecars. Its human encoder shares a decoder with
+  the motion encoder and uses action/latent distillation. Its documented training
+  recipe uses ten future human frames; it is not evidence for our strictly causal
+  five-frame contract. Its published deployment is an external comparison, not
+  validation of our actor or its weights.
+- This branch implements BVH FK and paired conversion in `data/prepare.py`;
+  it still requires a verified source schema and authorized real-data validation.
+  Packaging already-converted NPZ files into tar archives is distribution only.
+  Archive shards do not imply bounded-memory training; our reference shards are
+  a separate runtime mechanism.
+
+
+## v2 implementation choices
+
+All 24 SMPL position slots are retained in an explicit canonical order, including
+toes, clavicles, middle spine and hand endpoints. The former 17-slot choice was a
+mapping simplification with no measured advantage. This is a schema migration,
+not a promise that more joints improve performance. Existing data/checkpoints must
+be regenerated/retrained; their semantics are not silently padded.
+
+Optional action guidance follows the student-state principle in MorphMimic's
+`train/imagination.py`: match teacher actions at the student's imagined states,
+detach teacher and history for the auxiliary branch, and retain physical BPTT on
+the main branch. Our teacher uses the frozen motion encoder and the current shared
+decoder; after decoder unfreezing its targets can change. This is not a frozen full
+baseline actor. Shared proprio normalization stays fixed during human adaptation.
+Direct, latent-only and latent+action candidates must be compared; no winner is
+selected. The future-aware teacher remains training-only.
+
+Memory reporting now distinguishes reference/replay storage, process RSS, Torch
+CUDA allocation/reservation and device-wide use (including other processes).
+Training checks that its scheduled budget visits every reference shard. The
+simulation dependency and official world-model learner remain unchanged.

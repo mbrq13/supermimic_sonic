@@ -19,6 +19,7 @@ from supermimic.tasks.human import (
 from supermimic.tasks.task_spec import TaskSpec
 from supermimic.teleop.canonical import (
   FRAME_DIM,
+  JOINTS,
   Canonicalizer,
   causal_history,
   quaternion_wxyz,
@@ -60,7 +61,7 @@ def test_causal_and_clip_boundaries():
 
 
 def test_calibration_and_quaternion():
-  p = np.zeros((17, 3))
+  p = np.zeros((len(JOINTS), 3))
   p[0, 2] = 1.0
   p[1] = [0, 0.1, 1]
   p[2] = [0, -0.1, 1]
@@ -333,11 +334,20 @@ def test_paired_bvh_csv_conversion_and_joint_order(tmp_path):
     (0, 0.6, 0.1),
     (0, -0.6, 0.1),
   ]
+  offsets += [
+    (0, 0, 0.2),
+    (0.1, 0.1, -0.9),
+    (0.1, -0.1, -0.9),
+    (0, 0.1, 0.4),
+    (0, -0.1, 0.4),
+    (0, 0.7, 0.1),
+    (0, -0.7, 0.1),
+  ]
   text = "HIERARCHY\nROOT pelvis { OFFSET 0 0 0 CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n"
   for name, offset in zip(JOINTS[1:], offsets[1:], strict=True):
     text += f"JOINT {name} {{ OFFSET {offset[0]} {offset[1]} {offset[2]} CHANNELS 3 Zrotation Xrotation Yrotation }}\n"
   text += "}\nMOTION\nFrames: 7\nFrame Time: 0.02\n"
-  text += ("0 0 .9 " + " ".join(["0"] * 51) + "\n") * 7
+  text += ("0 0 .9 " + " ".join(["0"] * (3 * len(JOINTS))) + "\n") * 7
   bvh = tmp_path / "human.bvh"
   bvh.write_text(text)
   csv = tmp_path / "robot.csv"
@@ -356,6 +366,7 @@ def test_paired_bvh_csv_conversion_and_joint_order(tmp_path):
     soma_joints=dict(zip(JOINTS, JOINTS, strict=True)),
     bvh_scale=1.0,
     bvh_basis=np.eye(3).tolist(),
+    root_frame_correction=np.eye(3).tolist(),
     csv_columns=columns,
     csv_fps=50.0,
   )

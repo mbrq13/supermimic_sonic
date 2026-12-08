@@ -54,7 +54,10 @@ def convert_pair(bvh_path, csv_path, schema):
   indices = [bvh.names.index(mapping[j]) for j in JOINTS]
   pos, rotations = bvh.fk(schema["bvh_scale"], schema["bvh_basis"])
   pos = pos[:, indices]
-  root_rot = Rotation.from_matrix(rotations[:, indices[0]])
+  # BVH world-axis conversion does not remove a bone-aligned root rest frame.
+  # This right-multiplied correction must be verified from the source rig.
+  correction = rotation_matrix(schema["root_frame_correction"])
+  root_rot = Rotation.from_matrix(rotations[:, indices[0]] @ correction)
   raw = np.loadtxt(
     csv_path, delimiter=",", skiprows=schema.get("csv_skiprows", 0), ndmin=2
   )
@@ -124,7 +127,7 @@ def convert_pair(bvh_path, csv_path, schema):
     foot_z.append(data.xpos[ankle, 2].copy())
   if np.min(foot_z) < -0.08:
     raise ValueError("foot-ground penetration")
-  return dict(
+  result = dict(
     root_pos_w=rp,
     root_quat_w=rq,
     root_lin_vel_w=np.gradient(rp, 0.02, axis=0),
@@ -135,6 +138,9 @@ def convert_pair(bvh_path, csv_path, schema):
     human_frames=human,
     fps=np.array(50),
   )
+  return {
+    k: v.astype(np.float32) if v.dtype.kind == "f" else v for k, v in result.items()
+  }
 
 
 def prepare(source, output, subset):
@@ -156,17 +162,25 @@ def prepare(source, output, subset):
     raise FileNotFoundError(
       "retain the authorized BONES LICENSE.md beside the source data"
     )
+  if output.exists() and any(output.iterdir()):
+    raise FileExistsError(
+      "use a new conversion output directory; source files are never deleted"
+    )
   output.mkdir(parents=True, exist_ok=True)
+  marker = output / ".processing"
+  marker.touch()
   import shutil
 
   shutil.copy2(license_path, output / "LICENSE.md")
   rows, rejected, seen, accepted = [], [], set(), 0
+  visited = 0
   families = {}
   limit = {"smoke": 6, "development": 300, "full": None}[subset]
   for row in metadata_rows(files[-1], subset, output):
+    visited += 1
     name = str(row["filename"])
     try:
-      if str(row.get("content_props", "unknown")).lower() not in (
+      if row.get("content_props") is None or str(row["content_props"]).lower() not in (
         "0",
         "0.0",
         "none",
@@ -197,10 +211,13 @@ def prepare(source, output, subset):
       if family in families and families[family] != split:
         raise ValueError("mirrored/quantized pose duplicate across dataset splits")
       families[family] = split
-      np.savez_compressed(dest, **data)
+      temporary = dest.with_suffix(".tmp.npz")
+      np.savez_compressed(temporary, **data)
+      temporary.replace(dest)
       rows.append(
         dict(
           name=name,
+          category=str(row.get("category", "unknown")),
           pose_family=family,
           group=group,
           split=split,
@@ -219,12 +236,29 @@ def prepare(source, output, subset):
       break
   from collections import Counter
 
+  import pyarrow.parquet as pq
+
+  candidates = pq.ParquetFile(files[-1]).metadata.num_rows
+  summary = dict(
+    metadata_candidates=candidates,
+    inspected=visited,
+    accepted=accepted,
+    rejected=len(rejected),
+    not_inspected=candidates - visited,
+    accepted_by_split=dict(Counter(r["split"] for r in rows)),
+    accepted_by_category=dict(Counter(r["category"] for r in rows)),
+    rejected_by_reason=dict(Counter(r["reason"].split(":")[0] for r in rejected)),
+    source_files_deleted=0,
+    note="Heuristic filtering is not the paper's full feasibility filter or a physical success test.",
+  )
+  (output / "curation_summary.json").write_text(json.dumps(summary, indent=2))
   manifest = dict(
     version=VERSION,
     source="bones-studio/seed",
     attribution="BONES Studio — BONES-SEED",
     subset=subset,
     schema=schema,
+    curation=summary,
     clips=rows,
     rejected=rejected,
     rejection_categories=dict(Counter(r["category"] for r in rejected)),
@@ -233,6 +267,7 @@ def prepare(source, output, subset):
   (output / "manifest.json").write_text(json.dumps(manifest, indent=2))
   if not rows:
     raise ValueError("no eligible clips; see manifest rejection reasons")
+  marker.unlink()
   print(
     f"Converted {len(rows)}; rejected {len(rejected)}; manifest: {output / 'manifest.json'}"
   )

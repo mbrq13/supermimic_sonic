@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from supermimic.teleop.canonical import JOINTS, POSITION_DIM, VALID_SLICE
+
 
 def corrupt_clip(frames, cfg, seed):
   """Emulate delayed/dropped measurements without rereading a future source frame.
@@ -15,12 +17,14 @@ def corrupt_clip(frames, cfg, seed):
   frames = np.asarray(frames, dtype=np.float32)
   n = len(frames)
   noisy = frames.copy()
-  noise = rng.normal(0.0, cfg.noise_std, (n, 17, 3))
-  visible = (frames[:, 51:68] > 0.5) & (rng.random((n, 17)) >= cfg.drop_probability)
-  noisy[:, :51] = (
-    (frames[:, :51].reshape(n, 17, 3) + noise) * visible[..., None]
-  ).reshape(n, 51)
-  noisy[:, 51:68] = visible
+  noise = rng.normal(0.0, cfg.noise_std, (n, len(JOINTS), 3))
+  visible = (frames[:, VALID_SLICE] > 0.5) & (
+    rng.random((n, len(JOINTS))) >= cfg.drop_probability
+  )
+  noisy[:, :POSITION_DIM] = (
+    (frames[:, :POSITION_DIM].reshape(n, len(JOINTS), 3) + noise) * visible[..., None]
+  ).reshape(n, POSITION_DIM)
+  noisy[:, VALID_SLICE] = visible
   source = np.arange(n)
   arrival = source + rng.integers(0, cfg.max_delay_frames + 1, n)
   dropped = rng.random(n) < cfg.packet_drop_probability

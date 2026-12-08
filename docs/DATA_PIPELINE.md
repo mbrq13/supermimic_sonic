@@ -14,11 +14,15 @@ BVH unit scale, or a verified joint-name array. Do not guess them. Inspect an
 authorized sample and the provided skeleton, then write
 `bones_raw/source_schema.json` with these keys:
 
-- `soma_joints`: map each of the 17 names in `teleop/canonical.py:JOINTS` to its
+- `soma_joints`: map each of the 24 names in `teleop/canonical.py:JOINTS` to its
   exact BVH name. The map must be complete and one-to-one.
 - `bvh_scale`: source length -> metres, verified against actor height.
 - `bvh_basis`: proper 3x3 rotation from source coordinates to Z-up, X-forward,
   Y-left coordinates. Reflection matrices are rejected.
+- `root_frame_correction`: verified proper 3x3 rotation right-multiplied onto
+  the root orientation after BVH basis conversion. This removes a bone-aligned
+  rest frame when required. Inspect the actual base rig; record identity only
+  when verified. Position coordinates are not changed by this correction.
 - `csv_columns`: exact ordered list of all CSV column labels. Use semantic
   labels `root_x`, `root_y`, `root_z`, `root_qw`, `root_qx`, `root_qy`, `root_qz`
   and the exact 29 G1 MuJoCo hinge names; extra columns are allowed but explicit.
@@ -30,7 +34,7 @@ wrist/hand. A SOMA clavicle is not the arm shoulder. This is a semantic guide,
 not a verified BONES source map. No SMPL rotations are fabricated.
 
 SMPL positions map explicitly through indices
-`[0,1,2,4,5,7,8,3,9,12,15,16,17,18,19,20,21]` to the canonical order.
+`[0,1,2,4,5,7,8,3,9,12,15,16,17,18,19,20,21,6,10,11,13,14,22,23]` to the canonical order.
 These are positions, not interchangeable skeletal rotation parameters.
 Root quaternions are wxyz externally and converted explicitly for SciPy.
 
@@ -77,16 +81,27 @@ and rejects group leakage. These checks cannot certify an unseen source schema.
 teleop.smpl_joints, teleop.body_quat_w, teleop.smpl_frame_index. Optional SMPL
 axis angles are validated; recorded robot states/actions never enter inference.
 
-The inspected NVIDIA PICO sender rotates SMPL joints into the full root-local
-frame and omits translation. `sonic_root_local` therefore requires an additional
-measured `teleop.root_position` (or `root_position` in decoded live packets).
-Without it this translation-aware controller rejects the stream. A root-validity
-mask and position-free model variant are future work. Wrist augmentation from
-protocol v3's six wrist joints is not yet incorporated in this position-only
-representation. The v3 binary decoder and latest-only ZMQ subscriber are implemented and tested
-with fixtures/localhost transport. The native sender still needs the measured
-root_position extension for this policy contract; wrist angles are decoded as
-diagnostics, not yet used by the learned encoder.
+The NVIDIA PICO sender uses full root-local SMPL positions and can omit root
+translation. The default `measured` model requires an explicit measured
+`root_position`. The separately trained `pose_only` model zeros translational
+velocity and absolute pelvis height during both training and inference and can
+accept root-local packets without translation. It retains relative joint geometry
+and recentered heading. It cannot directly observe translational intent or absolute
+height; validate stop/turn/walk/squat behavior before choosing it. Checkpoint restore
+rejects a changed root mode. It is not an inference-time switch for a measured-root
+policy. Both modes require 24 slots; invalid individual joints use validity masks.
+
+Version `human_positions24_v2` retains all 24 SMPL positions, explicitly reordered
+into `JOINTS`. It has 102 values/frame, five frames = 510. Old 17-joint datasets and
+checkpoints are rejected; regenerate from source, do not zero-pad old features.
+Wrist angles are decoded as diagnostics but are not learned orientation inputs.
+SOMA bone rotations must not be treated as SMPL rotations without rest-frame
+calibration. This release does not claim wrist-orientation parity with SONIC.
+
+The v3 decoder and latest-only ZMQ subscriber have fixture/localhost tests. The
+adapter samples current/past measurements onto 20 ms history offsets independent
+of sender frequency. Timestamp mapping, headset geometry and hardware remain to
+be verified with real recordings.
 
 A stale buffer returns `(zero_features, False)`; simulation callers must stop or
 reset, never interpret zeros as a valid command. Repeated frame IDs cannot keep
@@ -96,3 +111,21 @@ Large libraries train in clip-complete reference shards (default 250,000 frames)
 Only one shard's robot/human arrays is resident. The shard schedule is deterministic
 and preserves manifest split membership. A clip larger than the bound is rejected
 with an actionable error instead of truncated. Evaluation similarly streams shards.
+
+## Curation accountability
+
+Conversion never deletes source files. Use a new output directory for every recipe;
+existing outputs are refused. `.processing` marks an incomplete conversion and
+training refuses it. Accepted clips are written atomically as float32 arrays.
+`curation_summary.json` records total metadata candidates, inspected, accepted,
+rejected, not inspected (subset limit), split/category counts and rejection reasons.
+`manifest.json` keeps the individual rejected names and reasons. No real-data counts
+are claimed until an authorized conversion runs.
+
+Current exclusions: unknown/object-dependent metadata, missing or invalid pairs,
+exact source duplicates, matching quantized pose families across splits, invalid
+schema/axes/scale, duration or resolvable timing mismatch, G1 joint-limit violations,
+large pelvis jumps and ankle penetration. These are conservative heuristics, not the
+paper's full feasibility filter. Review rejected clips visually before changing
+thresholds. This branch does not automatically copy SONIC's filename blacklist or
+discard all acrobatics. No source motion is destroyed by any rejection.

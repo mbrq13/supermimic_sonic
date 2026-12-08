@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from supermimic.data.prepare import digest, g1_model
-from supermimic.teleop.canonical import FRAME_DIM, VERSION
+from supermimic.teleop.canonical import FRAME_DIM, VALID_SLICE, VERSION
 
 
 def standing(root, frames=100):
@@ -22,7 +22,7 @@ def standing(root, frames=100):
     joint_names=np.asarray(names),
     human_frames=np.zeros((frames, FRAME_DIM), np.float32),
   )
-  data["human_frames"][:, 51:68] = 1.0
+  data["human_frames"][:, VALID_SLICE] = 1.0
   data["human_frames"][:, -3] = 0.9
   data["human_frames"][:, -2] = 1.0
   clips = []

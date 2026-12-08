@@ -23,10 +23,49 @@ JOINTS = (
   "right_elbow",
   "left_wrist",
   "right_wrist",
+  "spine_mid",
+  "left_toe",
+  "right_toe",
+  "left_collar",
+  "right_collar",
+  "left_hand",
+  "right_hand",
 )
-SMPL_INDICES = (0, 1, 2, 4, 5, 7, 8, 3, 9, 12, 15, 16, 17, 18, 19, 20, 21)
+SMPL_INDICES = (
+  0,
+  1,
+  2,
+  4,
+  5,
+  7,
+  8,
+  3,
+  9,
+  12,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  6,
+  10,
+  11,
+  13,
+  14,
+  22,
+  23,
+)
+POSITION_DIM = len(JOINTS) * 3
+VALID_SLICE = slice(POSITION_DIM, POSITION_DIM + len(JOINTS))
+MIRROR_PAIRS = tuple(
+  (i, JOINTS.index(name.replace("left_", "right_")))
+  for i, name in enumerate(JOINTS)
+  if name.startswith("left_")
+)
 FRAME_DIM = len(JOINTS) * 4 + 6
-VERSION = "human_positions_v1"
+VERSION = "human_positions24_v2"
 
 
 def rotation_matrix(matrix):
@@ -51,9 +90,14 @@ def quaternion_wxyz(q):
 class Canonicalizer:
   """Z-up metres; recenter once per episode, never using a future sample."""
 
+  root_mode: str = "measured"
   yaw: float | None = None
   previous_root: np.ndarray | None = None
   previous_time: float | None = None
+
+  def __post_init__(self):
+    if self.root_mode not in ("measured", "pose_only"):
+      raise ValueError("root_mode must be measured or pose_only")
 
   def reset(self):
     self.yaw = self.previous_root = self.previous_time = None
@@ -94,6 +138,9 @@ class Canonicalizer:
         [p[0, 2], np.cos(yaw - self.yaw), np.sin(yaw - self.yaw)],
       ]
     )
+    if self.root_mode == "pose_only":
+      # This model is trained without translational velocity or absolute height.
+      result[-6:-2] = 0.0
     result = result.astype(np.float32)
     if not np.isfinite(result).all() or np.max(np.abs(local[mask])) > 5.0:
       raise ValueError("invalid canonical scale or feature overflow")

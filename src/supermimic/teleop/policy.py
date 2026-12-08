@@ -33,6 +33,10 @@ def actor_from_checkpoint(checkpoint):
   b = torch.load(
     Path(checkpoint) / "checkpoint.pt", map_location="cpu", weights_only=False
   )
+  if b.get("human_schema") != VERSION:
+    raise ValueError(
+      "checkpoint human schema differs; regenerate data and retrain for v2"
+    )
   cfg, state = b["config"], b["actor"]
   specs = []
   for name in ("motion", "velocity", "human"):
@@ -94,6 +98,7 @@ def export(checkpoint, output):
   _, _, names = g1_model()
   meta = dict(
     version=VERSION,
+    root_mode=b["config"]["tasks"]["human"].get("root_mode", "measured"),
     frequency_hz=50,
     canonical_joints=JOINTS,
     frame_dim=FRAME_DIM,

@@ -97,4 +97,4 @@ experiment:
   collect_steps: 4
   action_limit: 1.0
 max_reference_frames: 250000
-shard_updates: 1000
+shard_updates: 100

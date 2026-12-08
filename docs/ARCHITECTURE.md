@@ -56,9 +56,9 @@ evidence of successful GPU training.
 - `data/bvh.py:read_bvh`, `BVH.fk`: hierarchy/channel parsing and FK.
 - `data/prepare.py:convert_pair`, `prepare`: explicit source schema, 50 Hz
   resampling, audited NPZ export, checksums and group-exclusive manifests.
-- `teleop/canonical.py:Canonicalizer`: 17 semantic positions in current heading
-  coordinates (51), validity (17), calibrated root velocity (3), absolute pelvis
-  height (1), calibrated heading cos/sin (2). Frame width 74; five frames = 370.
+- `teleop/canonical.py:Canonicalizer`: 24 semantic positions in current heading
+  coordinates (72), validity (24), calibrated root velocity (3), absolute pelvis
+  height (1), calibrated heading cos/sin (2). Frame width 102; five frames = 510.
 - `teleop/pico.py:PicoAdapter`: strict decoded measurements, recenter, causal
   buffering and timeout signal. No motor interface.
 - `data/vr.py:packets`: evaluation-only streaming Parquet/JSONL reader.
@@ -75,10 +75,14 @@ evidence of successful GPU training.
 
 For G1, measured dimensions: full state 71, GenCoord 68, dynamics prediction 35,
 proprio 93, actor history 3, motion goals 640, WM goals 670, simulator context 33.
-Human inference accepts only `(B,3,93)` and `(B,370)` and returns `(B,29)`.
+Human inference accepts only `(B,3,93)` and `(B,510)` and returns `(B,29)`.
 The critic retains GenCoord + WM goals + context. Human gradients flow through
 shared decoder -> Dynamics -> tracking reward/critic. The frozen motion encoder
-supplies latent auxiliary targets only when enabled.
+supplies latent and optional action auxiliary targets only during training.
+Action guidance uses detached teacher targets and history at student states;
+the teacher decoder is the current shared decoder. Human adaptation freezes the
+shared proprio normalizer. `pose_only` masks translational velocity/height in
+both task extraction and live inference; it is a separate trained input contract.
 
 The existing MotionLoader places only the current deterministic shard on the
 simulation device. `data/shards.py:reference_shards` bounds each shard by frames;

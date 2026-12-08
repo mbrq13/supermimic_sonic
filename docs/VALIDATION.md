@@ -1,5 +1,60 @@
 # Validation evidence and limits
 
+## Repository review (2026-12-08)
+
+The assembled `supermimic_sonic` source tree passed 245 tests with four existing
+warnings (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked pytest -q`). Ruff lint
+and format checks passed for 86 Python files; `git diff --check` and the README
+diagram's SVG XML parse also passed. The first plain `pytest` invocation failed
+during plugin loading because an unrelated globally installed ROS plugin requires `lark`;
+the repository's readiness wrapper already disables external pytest plugins.
+These checks did not train a policy, measure GPU throughput or validate a headset.
+
+## v2 implementation review and simulation checks (2026-11-17)
+
+The 24-slot `human_positions24_v2` implementation passed 245 tests in 45.62 s,
+with four existing deprecation/driver warnings. Ruff lint and formatting passed
+for 86 Python files. A subsequent focused run passed seven conversion/interface
+tests after adding the explicit source root-frame correction contract.
+
+New coverage: all 24 SMPL slots retained; pose-only offline/live feature parity;
+50 Hz history from a 200 Hz sender; action-guidance gradient isolation; frozen
+proprio normalization; storage deduplication; incomplete/old datasets rejected.
+The existing real CPU shard-switch/resume test now also exercises pose-only input,
+action guidance, disturbance/delay/push updates and memory metrics.
+
+A separate two-update CPU smoke trained with pose-only input and decaying action
+guidance on a synthetic standing fixture. Actual simulator, world-model, actor and
+critic updates completed, human weights changed, checkpoint restore passed and
+ONNX maximum absolute error was 4.69e-7. The 100-frame reference tensors occupied
+69,208 bytes and replay 65,920 bytes, while process peak RSS was about 1.89 GB:
+reference storage alone is not total training memory. No GPU memory is measured.
+
+An actual localhost POSE v3 publisher omitted root translation and drove the new
+pose-only checkpoint through ZMQ into CPU simulation: 79 steps in 2.01 s, zero
+invalid packets, zero stale ticks, one physical termination and 18 missed 20 ms
+deadlines. This is a synthetic wire fixture, not PICO hardware verification.
+The complete held-out synthetic clip evaluation fell after 44 steps and failed
+the physical gate. This short test policy is not a useful controller.
+
+Evidence: `output/reports/v2_pose_only_smoke.log`, `v2_live_pose_only.json`,
+`v2_physical_fixture.json`, and the checkpoint/evaluation artifacts linked from
+those reports. The evaluation includes `tracking.mp4` and trajectory output.
+
+The user confirmed their BONES account has access, but requested no dataset use
+at this stage. This machine's read-only access check returned `GatedRepoError`.
+No original motion was downloaded, converted or deleted. GPU training remains
+blocked locally by the GTX 1650/535.309.01 driver versus the pinned CUDA builds.
+Use `VR_IMPLEMENTATION_PATH.md` and `GPU_RUNBOOK.md` for the next real-data/GPU gates.
+
+## Earlier evidence
+
+Documentation source review (2026-11-17): implementation references now point to
+original SuperMimic, mjlab, SONIC and MorphMimic sources. Reviewed local conversion
+and human feature code against public conversion/interface documentation. This
+review changed documentation only; it did not rerun training or establish new
+physical performance results.
+
 Use `bash scripts/verify_readiness.sh`; it writes output/reports/TRAINING_READINESS.md,
 JUnit results, lint/format output, and an environment report. The suite is restricted
 to tests/, not downloaded reference repositories. The wrapper isolates PYTHONPATH

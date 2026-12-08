@@ -109,5 +109,5 @@ experiment:
   - 1.0
   - 3.0
 max_reference_frames: 250000
-shard_updates: 1000
+shard_updates: 100
 solver_ls_iterations: 50

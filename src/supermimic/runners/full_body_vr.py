@@ -16,6 +16,8 @@ from supermimic.tasks.human import freeze_decoder, teacher_weight
 
 def motion_files(root, split="train", allow_fixture=False):
   root = Path(root)
+  if (root / ".processing").exists():
+    raise ValueError("conversion incomplete; refusing dataset with .processing marker")
   manifest = json.loads((root / "manifest.json").read_text())
   from supermimic.teleop.canonical import VERSION
 
@@ -103,6 +105,10 @@ class FullBodyVRRunner(SuperMimicRunner):
         "CUDA graph capture is incompatible with Python teacher-weight/unfreezing schedules; keep it disabled"
       )
     self.policy_learner.actor.action_limit = action_limit
+    self.policy_learner.actor.freeze_shared_normalization = human_cfg.enabled
+    weight = experiment.get("action_bc_weight", 0.0)
+    if not np.isfinite(weight) or weight < 0:
+      raise ValueError("action_bc_weight must be finite and nonnegative")
     self.iteration = 0
     self._sim_action_queue = None
 
@@ -169,8 +175,11 @@ class FullBodyVRRunner(SuperMimicRunner):
 
   def save(self):
     learner = self.policy_learner
+    from supermimic.teleop.canonical import VERSION
+
     bundle = dict(
       version=1,
+      human_schema=VERSION,
       iteration=self.iteration,
       config=asdict(self.cfg),
       experiment=self.experiment,
@@ -194,6 +203,16 @@ class FullBodyVRRunner(SuperMimicRunner):
     bundle = torch.load(
       Path(path) / "checkpoint.pt", map_location=self.device, weights_only=False
     )
+    from supermimic.teleop.canonical import VERSION
+
+    if bundle.get("human_schema") != VERSION:
+      raise ValueError("incompatible human schema; regenerate data and retrain for v2")
+    saved_human = bundle["config"]["tasks"].get("human", {})
+    if saved_human.get("enabled") and (
+      saved_human.get("root_mode", "measured")
+      != self.cfg.tasks.human.get("root_mode", "measured")
+    ):
+      raise ValueError("human root_mode differs from checkpoint")
     if bundle["config"]["actor_obs"] != "proprio":
       raise ValueError("incompatible privileged actor checkpoint")
     self._wm.load_bundle(bundle["wm"])
@@ -259,6 +278,12 @@ class FullBodyVRRunner(SuperMimicRunner):
             self.iteration,
             self.experiment.get("decay_steps", 10000),
           )
+          actor.action_bc_weight = teacher_weight(
+            self.experiment["strategy"],
+            self.experiment.get("action_bc_weight", 0.0),
+            self.iteration,
+            self.experiment.get("decay_steps", 10000),
+          )
           freeze_decoder(
             actor,
             self.iteration,
@@ -275,11 +300,16 @@ class FullBodyVRRunner(SuperMimicRunner):
         row = {k: float(v.detach()) for k, v in stats.items()}
         if not all(np.isfinite(list(row.values()))):
           raise FloatingPointError("nonfinite metrics; restore previous checkpoint")
+        from supermimic.utils.memory import memory_report
+
+        row.update(memory_report(self))
         row.update(
+          action_bc_weight=actor.action_bc_weight,
+          latent_bc_weight=actor.latent_bc_weight,
           iteration=self.iteration,
           elapsed_s=time.monotonic() - start,
-          peak_vram_bytes=torch.cuda.max_memory_allocated()
-          if torch.cuda.is_available()
+          peak_vram_bytes=torch.cuda.max_memory_allocated(self.device)
+          if torch.device(self.device).type == "cuda"
           else 0,
         )
         log.write(json.dumps(row) + "\n")

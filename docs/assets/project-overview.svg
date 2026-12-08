@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 510" role="img" aria-labelledby="title desc">
+  <title id="title">SuperMimic Sonic research objective and current evidence</title>
+  <desc id="desc">An intended pipeline from licensed BONES motion pairs through a SuperMimic differentiable world model to causal VR input and Unitree G1 simulation. CPU integration with synthetic data exists; real data, GPU profiling, headset and robot validation are pending.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#0b1529"/>
+      <stop offset="1" stop-color="#142a43"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#78b7d4"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="510" rx="24" fill="url(#bg)"/>
+  <text x="48" y="62" fill="#f2f7fb" font-family="Arial, sans-serif" font-size="29" font-weight="700">Toward responsive G1 teleoperation with one DWM</text>
+  <text x="48" y="92" fill="#a6c2d4" font-family="Arial, sans-serif" font-size="16">SuperMimic training foundation · Causal human pose · GPU efficiency to be measured</text>
+
+  <text x="48" y="137" fill="#77e2c1" font-family="Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2">INTENDED RESEARCH PIPELINE</text>
+  <g font-family="Arial, sans-serif">
+    <rect x="48" y="158" width="217" height="118" rx="15" fill="#1d4054" stroke="#2a7d82" stroke-width="2"/>
+    <text x="67" y="191" fill="#fff" font-size="18" font-weight="700">BONES-SEED pairs</text>
+    <text x="67" y="218" fill="#c6dce6" font-size="14">SOMA human + G1 motion</text>
+    <text x="67" y="243" fill="#c6dce6" font-size="14">audit and convert at 50 Hz</text>
+
+    <rect x="345" y="158" width="228" height="118" rx="15" fill="#203c62" stroke="#5b82d2" stroke-width="2"/>
+    <text x="364" y="191" fill="#fff" font-size="18" font-weight="700">SuperMimic DWM</text>
+    <text x="364" y="218" fill="#c6dce6" font-size="14">G1 motion baseline</text>
+    <text x="364" y="243" fill="#c6dce6" font-size="14">imagined rollout learning</text>
+
+    <rect x="653" y="158" width="238" height="118" rx="15" fill="#253d65" stroke="#9373d5" stroke-width="2"/>
+    <text x="672" y="191" fill="#fff" font-size="18" font-weight="700">Human adaptation</text>
+    <text x="672" y="218" fill="#c6dce6" font-size="14">past/current VR pose</text>
+    <text x="672" y="243" fill="#c6dce6" font-size="14">+ robot proprioception</text>
+
+    <rect x="971" y="158" width="181" height="118" rx="15" fill="#254958" stroke="#57b99b" stroke-width="2"/>
+    <text x="990" y="191" fill="#fff" font-size="18" font-weight="700">Unitree G1</text>
+    <text x="990" y="218" fill="#c6dce6" font-size="14">closed-loop simulation</text>
+    <text x="990" y="243" fill="#c6dce6" font-size="14">50 Hz target</text>
+  </g>
+  <path d="M270 217 H332 M578 217 H640 M896 217 H958" fill="none" stroke="#78b7d4" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <text x="48" y="327" fill="#77e2c1" font-family="Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2">WHAT IS AVAILABLE TODAY</text>
+  <rect x="48" y="348" width="515" height="101" rx="15" fill="#173d42" stroke="#3c9e85"/>
+  <circle cx="76" cy="380" r="8" fill="#73dfb5"/>
+  <text x="96" y="386" fill="#f2f7fb" font-family="Arial, sans-serif" font-size="17" font-weight="700">Implemented and CPU checked</text>
+  <text x="76" y="414" fill="#c8dde3" font-family="Arial, sans-serif" font-size="14">Data path, DWM integration, POSE parser, simulation and export</text>
+  <text x="76" y="434" fill="#c8dde3" font-family="Arial, sans-serif" font-size="14">using labelled synthetic fixtures; smoke policy failed validation</text>
+
+  <rect x="584" y="348" width="568" height="101" rx="15" fill="#483e36" stroke="#d3a261"/>
+  <circle cx="612" cy="380" r="8" fill="#eab66f"/>
+  <text x="632" y="386" fill="#fff8ee" font-family="Arial, sans-serif" font-size="17" font-weight="700">Still requires evidence</text>
+  <text x="612" y="414" fill="#e2d7c8" font-family="Arial, sans-serif" font-size="14">Licensed real data, compatible GPU profiling, useful policy,</text>
+  <text x="612" y="434" fill="#e2d7c8" font-family="Arial, sans-serif" font-size="14">headset recordings and physical G1 testing</text>
+  <text x="48" y="482" fill="#89a6b9" font-family="Arial, sans-serif" font-size="13">Research architecture, not a validated robot deployment system</text>
+</svg>

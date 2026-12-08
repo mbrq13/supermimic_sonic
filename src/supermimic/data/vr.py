@@ -45,7 +45,7 @@ def packets(root):
       raise ValueError("recording is not full-body POSE mode")
     p = np.asarray(row["teleop.smpl_joints"], dtype=float)
     shape = tuple(meta["joint_shape"])
-    if p.size != np.prod(shape) or shape not in ((24, 3), (22, 3)):
+    if p.size != np.prod(shape) or shape != (24, 3):
       raise ValueError("recorded joint shape mismatch")
     if "teleop.smpl_pose" in row:
       rot = np.asarray(row["teleop.smpl_pose"])
@@ -64,11 +64,11 @@ def packets(root):
     yield episode, packet
 
 
-def causal_replay(root, history=5, timeout=0.2):
+def causal_replay(root, history=5, timeout=0.2, root_mode="measured"):
   """50 Hz zero-order hold; a lookahead packet is never consumed before its time."""
   from supermimic.teleop.pico import PicoAdapter
 
-  adapter = PicoAdapter(history=history, timeout=timeout)
+  adapter = PicoAdapter(history=history, timeout=timeout, root_mode=root_mode)
   current_episode = None
   tick = None
   last_t = None

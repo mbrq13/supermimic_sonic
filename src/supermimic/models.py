@@ -137,6 +137,8 @@ class MultiEncoderAE(nn.Module):
     self.history_length = history_length
     self.latent_dim = latent_dim
     self.latent_bc_weight = latent_bc_weight
+    self.action_bc_weight = 0.0
+    self.freeze_shared_normalization = False
     self.task_specs = task_specs
     self._task_names = [ts.name for ts in task_specs]
     # Anchor: the first task. The aux-loss hook regularizes each non-anchor
@@ -213,14 +215,17 @@ class MultiEncoderAE(nn.Module):
     anchor encoder's latent on the same state.
 
     Goals are detached before the BC encoder forwards so BC's gradient only
-    updates the non-anchor encoder's parameters — never the decoder or the
-    anchor encoder.
+    updates the non-anchor encoder's parameters — never the anchor encoder.
+    Optional action guidance can also update an unfrozen shared decoder; its
+    teacher target and proprioceptive history are detached.
 
     Anchor query is also under ``no_grad``. Skipped in eval mode.
     Returns ``(num_envs,)``; anchor / empty slots contribute zero.
     """
     out = torch.zeros(obs_td.shape[0], device=obs_td.device)
-    if not self.training or self.latent_bc_weight == 0.0:
+    if not self.training or (
+      self.latent_bc_weight == 0.0 and self.action_bc_weight == 0.0
+    ):
       return out
     anchor = self._anchor
     anchor_goal_d = self.goal_normalizers[anchor](obs_td[f"goal_{anchor}"]).detach()
@@ -232,6 +237,19 @@ class MultiEncoderAE(nn.Module):
       with torch.no_grad():
         z_anchor = torch.tanh(self.encoders[anchor](anchor_goal_d[lo:hi]))
       out[lo:hi] = self.latent_bc_weight * ((z - z_anchor) ** 2).mean(dim=-1)
+      if self.action_bc_weight:
+        # MorphMimic's student-state action guidance: stop gradients through the
+        # teacher and history, retaining physical BPTT on the main action path.
+        history = self.obs_normalizer(obs_td["history"][lo:hi]).detach().flatten(1)
+        student = self.decoder(torch.cat([z, history], dim=-1))
+        with torch.no_grad():
+          teacher = self.decoder(torch.cat([z_anchor, history], dim=-1))
+        if self.action_limit is not None:
+          student = student.clamp(-self.action_limit, self.action_limit)
+          teacher = teacher.clamp(-self.action_limit, self.action_limit)
+        out[lo:hi] = out[lo:hi] + self.action_bc_weight * (
+          student - teacher
+        ).square().mean(-1)
     return out
 
   def auxiliary_loss(self) -> torch.Tensor:
@@ -245,7 +263,8 @@ class MultiEncoderAE(nn.Module):
   @torch.jit.unused
   def update_normalization(self, obs_td: TensorDict) -> None:
     obs = obs_td["history"][:, -1]
-    self.obs_normalizer.update(obs)
+    if not self.freeze_shared_normalization:
+      self.obs_normalizer.update(obs)
     for name, (lo, hi) in zip(
       self._task_names, self.slot_ranges(obs.shape[0]), strict=True
     ):

@@ -4,6 +4,8 @@ import hashlib
 
 import numpy as np
 
+from supermimic.teleop.canonical import JOINTS, MIRROR_PAIRS, POSITION_DIM
+
 
 def alignment_audit(human_root, robot_root, dt=0.02):
   """Reject a strong, resolvable root-speed lag; static clips remain inconclusive."""
@@ -30,11 +32,11 @@ def motion_fingerprint(frames):
   x = np.asarray(frames)
   t = np.linspace(0, len(x) - 1, 32)
   pose = np.stack(
-    [np.interp(t, np.arange(len(x)), column) for column in x[:, :51].T], -1
-  ).reshape(32, 17, 3)
+    [np.interp(t, np.arange(len(x)), column) for column in x[:, :POSITION_DIM].T], -1
+  ).reshape(32, len(JOINTS), 3)
   mirrored = pose.copy()
   mirrored[..., 1] *= -1
-  for left, right in ((1, 2), (3, 4), (5, 6), (11, 12), (13, 14), (15, 16)):
+  for left, right in MIRROR_PAIRS:
     mirrored[:, [left, right]] = mirrored[:, [right, left]]
   duration = round(len(x) / 10)
   signatures = []

@@ -12,6 +12,7 @@ from supermimic.teleop.canonical import FRAME_DIM
 class HumanTaskCfg:
   enabled: bool = False
   history: int = 5
+  root_mode: str = "measured"
   noise_std: float = 0.0
   drop_probability: float = 0.0
   max_delay_frames: int = 0
@@ -33,6 +34,8 @@ class HumanTaskCfg:
     )
 
   def __post_init__(self):
+    if self.root_mode not in ("measured", "pose_only"):
+      raise ValueError("root_mode must be measured or pose_only")
     if (
       self.history < 1
       or self.max_delay_frames < 0
@@ -62,6 +65,9 @@ def make_human_task(cfg):
     offsets = torch.arange(1 - cfg.history, 1, device=times.device)
     idx = torch.maximum(times[:, None] + offsets, starts[:, None])
     goal = table[idx]
+    if cfg.root_mode == "pose_only":
+      goal = goal.clone()
+      goal[..., -6:-2] = 0.0
     return goal.flatten(1)
 
   return TaskSpec(
